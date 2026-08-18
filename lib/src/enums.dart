@@ -3,13 +3,15 @@
 /// Each position owns an independent queue, so a `top` toast and a `bottom`
 /// toast never compete for the same slot.
 enum ToastPosition {
-  /// Anchored below the top edge, offset by 30% of the screen height.
+  /// Anchored below the top edge, offset by `Toast.show`'s `offset`, or by
+  /// 30% of the screen height when that is left null.
   top,
 
   /// Centred vertically.
   center,
 
-  /// Anchored above the bottom edge, offset by 30% of the screen height.
+  /// Anchored above the bottom edge, offset by `Toast.show`'s `offset`, or by
+  /// 30% of the screen height when that is left null.
   bottom,
 }
 

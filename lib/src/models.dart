@@ -21,6 +21,8 @@ class ToastConfig extends Equatable {
     required this.elevation,
     required this.padding,
     required this.margin,
+    required this.maxWidth,
+    this.offset,
     this.title,
     this.icon,
     this.bgColor,
@@ -41,6 +43,14 @@ class ToastConfig extends Equatable {
   final double elevation;
   final EdgeInsets padding;
   final EdgeInsets margin;
+
+  /// Widest the card is allowed to grow before its text wraps.
+  final double maxWidth;
+
+  /// Distance in logical pixels between the card and the top or bottom edge,
+  /// on top of [margin] and the safe area. Null means 30% of the screen
+  /// height. Ignored by [ToastPosition.center].
+  final double? offset;
 
   @override
   List<Object?> get props => [title, description];

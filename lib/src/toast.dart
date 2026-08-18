@@ -56,8 +56,15 @@ class Toast {
   /// colour and icon, both of which [bgColor], [textColor] and [icon] override
   /// for this call alone.
   ///
-  /// The toast fades in over [animationDuration], stays for [duration], then
-  /// fades out and releases its slot to the next queued toast.
+  /// The toast slides and fades in over [animationDuration], stays for
+  /// [duration], then animates out and releases its slot to the next queued
+  /// toast.
+  ///
+  /// [offset] moves a `top` or `bottom` toast away from that edge by a fixed
+  /// number of logical pixels, measured on top of [margin] and the safe area.
+  /// Left null it falls back to 30% of the screen height, and it is ignored at
+  /// [ToastPosition.center]. Only the offset of the oldest toast still on
+  /// screen at a position is applied, since one position is one stack.
   ///
   /// Identical toasts are de-duplicated: if one with the same title and
   /// description is already visible or pending at this position, this call is
@@ -66,15 +73,20 @@ class Toast {
   /// Throws if [init] has not been called.
   static void show({
     required String description,
-    double iconSize = 24.0,
-    double elevation = 4.0,
-    double borderRadius = 8.0,
+    double iconSize = 20.0,
+    double elevation = 6.0,
+    double borderRadius = 14.0,
+    double maxWidth = 420.0,
     ToastStyle style = .minimal,
     ToastPosition position = .bottom,
     Duration duration = const Duration(seconds: 2),
     Duration animationDuration = const Duration(milliseconds: 300),
-    EdgeInsets padding = const EdgeInsets.all(8),
+    EdgeInsets padding = const EdgeInsets.symmetric(
+      horizontal: 16,
+      vertical: 12,
+    ),
     EdgeInsets margin = const EdgeInsets.all(12),
+    double? offset,
     String? title,
     Widget? icon,
     Color? bgColor,
@@ -100,6 +112,8 @@ class Toast {
       elevation: elevation,
       padding: padding,
       margin: margin,
+      maxWidth: maxWidth,
+      offset: offset,
     );
   }
 
@@ -118,6 +132,8 @@ class Toast {
     required double elevation,
     required EdgeInsets padding,
     required EdgeInsets margin,
+    required double maxWidth,
+    double? offset,
     String? title,
     Widget? icon,
     Color? bgColor,
@@ -138,6 +154,8 @@ class Toast {
       elevation: elevation,
       padding: padding,
       margin: margin,
+      maxWidth: maxWidth,
+      offset: offset,
     );
 
     _pendingToasts.putIfAbsent(position, Queue<ToastConfig>.new);
@@ -213,38 +231,63 @@ class Toast {
       ToastPosition.bottom => Alignment.bottomCenter,
     };
 
-    final height = MediaQuery.of(context).size.height;
-    final offset = 0.3 * height;
-    EdgeInsetsGeometry dynamicPadding = _activeToasts[position]!.isNotEmpty
-        ? _activeToasts[position]![0].config.margin
-        : EdgeInsets.zero;
-    if (position == ToastPosition.top) {
-      dynamicPadding = dynamicPadding.add(EdgeInsets.only(top: offset));
-    } else if (position == ToastPosition.bottom) {
-      dynamicPadding = dynamicPadding.add(EdgeInsets.only(bottom: offset));
-    }
+    final items = _activeToasts[position]!;
+    final mediaQuery = MediaQuery.of(context);
+    // The oldest toast still on screen owns the stack's margin and offset, so
+    // the whole stack does not jump as toasts come and go.
+    final anchor = items.isNotEmpty ? items.first.config : null;
+    final margin = anchor?.margin ?? EdgeInsets.zero;
+    final offset = anchor?.offset ?? 0.3 * mediaQuery.size.height;
+
+    final dynamicPadding = margin.copyWith(
+      top: position == ToastPosition.top ? margin.top + offset : null,
+      bottom: position == ToastPosition.bottom ? margin.bottom + offset : null,
+    );
 
     return IgnorePointer(
-      child: Align(
-        alignment: effectiveAlignment,
-        child: Padding(
-          padding: dynamicPadding as EdgeInsets,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: switch (position) {
-              ToastPosition.top => MainAxisAlignment.start,
-              ToastPosition.center => MainAxisAlignment.center,
-              ToastPosition.bottom => MainAxisAlignment.end,
-            },
-            children: _activeToasts[position]!.map((item) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4.0),
-                child: FadeTransition(
-                  opacity: item.controller,
-                  child: Center(child: _buildToastWidget(context, item.config)),
-                ),
-              );
-            }).toList(),
+      child: SafeArea(
+        child: Align(
+          alignment: effectiveAlignment,
+          child: Padding(
+            padding: dynamicPadding,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: switch (position) {
+                ToastPosition.top => MainAxisAlignment.start,
+                ToastPosition.center => MainAxisAlignment.center,
+                ToastPosition.bottom => MainAxisAlignment.end,
+              },
+              children: items.map((item) {
+                final animation = CurvedAnimation(
+                  parent: item.controller,
+                  curve: Curves.easeOutCubic,
+                  reverseCurve: Curves.easeInCubic,
+                );
+
+                // Toasts drift in from the edge they are anchored to.
+                final slideBegin = switch (position) {
+                  ToastPosition.top => const Offset(0, -0.35),
+                  ToastPosition.center => const Offset(0, 0.12),
+                  ToastPosition.bottom => const Offset(0, 0.35),
+                };
+
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5.0),
+                  child: FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: slideBegin,
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: Center(
+                        child: _buildToastWidget(context, item.config),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
           ),
         ),
       ),
@@ -260,13 +303,14 @@ class Toast {
     final effectiveIconColor = theme.getIconColor(brightness);
 
     final defaultIconData = switch (config.style) {
-      ToastStyle.success => Icons.check_circle,
-      ToastStyle.error => Icons.error,
-      ToastStyle.info => Icons.info,
-      ToastStyle.warning => Icons.warning,
+      ToastStyle.success => Icons.check_circle_rounded,
+      ToastStyle.error => Icons.error_rounded,
+      ToastStyle.info => Icons.info_rounded,
+      ToastStyle.warning => Icons.warning_rounded,
       ToastStyle.minimal => null,
     };
 
+    final hasIcon = config.icon != null || defaultIconData != null;
     final effectiveIcon =
         config.icon ??
         (defaultIconData != null
@@ -283,7 +327,7 @@ class Toast {
       children: [
         if (config.title != null)
           Text(config.title!, style: theme.getTitleStyle(effectiveTextColor)),
-        if (config.title != null) const SizedBox(height: 4.0),
+        if (config.title != null) const SizedBox(height: 3.0),
         Text(
           config.description,
           style: theme.getDescriptionStyle(effectiveTextColor),
@@ -294,29 +338,35 @@ class Toast {
     final Widget toastContent = Container(
       padding: config.padding,
       decoration: BoxDecoration(
-        color: effectiveBgColor,
+        // Slightly translucent, so the blur behind the card actually shows.
+        color: effectiveBgColor.withValues(alpha: 0.94),
         borderRadius: BorderRadius.circular(config.borderRadius),
+        border: Border.all(color: theme.getBorderColor(brightness), width: 0.8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           effectiveIcon,
-          if (config.icon != null || defaultIconData != null)
-            const SizedBox(width: 12.0),
+          if (hasIcon) const SizedBox(width: 12.0),
           Flexible(child: content),
         ],
       ),
     );
 
-    return Material(
-      color: Colors.transparent,
-      elevation: config.elevation,
-      shadowColor: Colors.black.withAlpha(50),
-      child: ClipRRect(
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: config.maxWidth),
+      child: Material(
+        color: Colors.transparent,
+        elevation: config.elevation,
+        shadowColor: Colors.black.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(config.borderRadius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 1.0, sigmaY: 1.0),
-          child: toastContent,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(config.borderRadius),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 12.0, sigmaY: 12.0),
+            child: toastContent,
+          ),
         ),
       ),
     );

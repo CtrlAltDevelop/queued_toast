@@ -2,7 +2,13 @@ import 'package:flutter/material.dart';
 
 import 'enums.dart';
 
+/// Colours and text styles shared by every toast.
+///
+/// Pass an instance to [Toast.init] to restyle the whole app's toasts. Every
+/// field has a sensible default, so override only what you care about.
 class ToastTheme {
+  /// Creates a theme, falling back to the built-in defaults for anything
+  /// left unset.
   ToastTheme({
     Map<ToastStyle, Color>? lightBackgroundColors,
     Map<ToastStyle, Color>? darkBackgroundColors,
@@ -24,7 +30,11 @@ class ToastTheme {
        titleFontSize = titleFontSize ?? _defaultTitleFontSize,
        titleFontWeight = titleFontWeight ?? _defaultTitleFontWeight,
        descriptionFontSize = descriptionFontSize ?? _defaultDescriptionFontSize;
+
+  /// Background colour per style, used when the ambient theme is light.
   final Map<ToastStyle, Color> lightBackgroundColors;
+
+  /// Background colour per style, used when the ambient theme is dark.
   final Map<ToastStyle, Color> darkBackgroundColors;
   final Color lightTextColor;
   final Color darkTextColor;
@@ -59,20 +69,24 @@ class ToastTheme {
   static const FontWeight _defaultTitleFontWeight = FontWeight.bold;
   static const double _defaultDescriptionFontSize = 14.0;
 
+  /// Resolves the background colour for [style] at [brightness].
   Color getBackgroundColor(ToastStyle style, Brightness brightness) {
     return brightness == Brightness.dark
         ? darkBackgroundColors[style]!
         : lightBackgroundColors[style]!;
   }
 
+  /// Resolves the title and description colour for [brightness].
   Color getTextColor(ToastStyle style, Brightness brightness) {
     return brightness == Brightness.dark ? darkTextColor : lightTextColor;
   }
 
+  /// Resolves the icon colour for [brightness].
   Color getIconColor(Brightness brightness) {
     return brightness == Brightness.dark ? darkIconColor : lightIconColor;
   }
 
+  /// Builds the title text style in [textColor].
   TextStyle getTitleStyle(Color textColor) {
     return TextStyle(
       color: textColor,
@@ -81,10 +95,15 @@ class ToastTheme {
     );
   }
 
+  /// Builds the description text style in [textColor].
   TextStyle getDescriptionStyle(Color textColor) {
     return TextStyle(color: textColor, fontSize: descriptionFontSize);
   }
 
+  /// Returns a copy with the given overrides applied.
+  ///
+  /// Background-colour maps are merged into the existing ones rather than
+  /// replacing them, so overriding one [ToastStyle] leaves the rest intact.
   ToastTheme copyWith({
     Map<ToastStyle, Color>? backgroundColorOverridesLight,
     Map<ToastStyle, Color>? backgroundColorOverridesDark,

@@ -2,8 +2,14 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
 
 import 'enums.dart';
+import 'toast.dart';
 
+/// An immutable description of one toast.
+///
+/// Equality is based on title and description only, which is what lets
+/// [Toast.show] drop duplicates of a message that is already on screen.
 class ToastConfig extends Equatable {
+  /// Creates a toast configuration.
   const ToastConfig({
     required this.position,
     required this.description,
@@ -40,7 +46,10 @@ class ToastConfig extends Equatable {
   List<Object?> get props => [title, description];
 }
 
+/// A toast that is currently on screen, pairing its [config] with the
+/// [controller] driving its fade in and out.
 class ToastItem {
+  /// Binds a configuration to the animation controller animating it.
   ToastItem(this.config, this.controller);
 
   final ToastConfig config;

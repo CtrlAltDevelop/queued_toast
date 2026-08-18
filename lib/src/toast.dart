@@ -7,17 +7,37 @@ import 'enums.dart';
 import 'models.dart';
 import 'toast_theme.dart';
 
+/// Shows overlay toasts that queue per screen position.
+///
+/// Call [init] once with your root navigator key, then [show] from anywhere —
+/// no `BuildContext` is needed at the call site, so toasts can be raised from
+/// blocs, repositories and other non-widget code.
+///
+/// Each [ToastPosition] keeps its own queue. At most five toasts per position
+/// are visible at a time; the rest wait. A toast whose title and description
+/// match one already visible or already queued is dropped rather than shown
+/// twice.
 class Toast {
   Toast._();
 
+  /// The lazily created singleton that owns the queues and overlay entries.
   static Toast get instance => _instance ??= Toast._();
 
   static Toast? _instance;
 
+  /// The navigator whose overlay hosts the toasts.
+  ///
+  /// Set by [init]. [show] throws while this is null.
   static GlobalKey<NavigatorState>? navigatorKey;
 
+  /// Colours and text styles applied to every toast, unless overridden per call.
   static ToastTheme theme = ToastTheme();
 
+  /// Wires up the toast overlay. Call once, before [show].
+  ///
+  /// [navigatorKey] must be the same key passed to your `MaterialApp`, since
+  /// toasts are inserted into that navigator's overlay. Pass [theme] to restyle
+  /// every toast at once.
   static void init({
     required GlobalKey<NavigatorState> navigatorKey,
     ToastTheme? theme,
@@ -30,6 +50,20 @@ class Toast {
 
   final Map<ToastPosition, Queue<ToastConfig>> _pendingToasts = {};
 
+  /// Shows a toast, or queues it if [position] already has five on screen.
+  ///
+  /// Only [description] is required. [style] picks the default background
+  /// colour and icon, both of which [bgColor], [textColor] and [icon] override
+  /// for this call alone.
+  ///
+  /// The toast fades in over [animationDuration], stays for [duration], then
+  /// fades out and releases its slot to the next queued toast.
+  ///
+  /// Identical toasts are de-duplicated: if one with the same title and
+  /// description is already visible or pending at this position, this call is
+  /// a no-op.
+  ///
+  /// Throws if [init] has not been called.
   static void show({
     required String description,
     double iconSize = 24.0,

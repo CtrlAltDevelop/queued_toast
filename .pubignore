@@ -9,6 +9,10 @@ example/.dart_tool/
 example/*.iml
 example/analysis_options.yaml
 
+# The screenshot generator and its frame output; screenshots/ itself ships,
+# since pub.dev serves the listing images from the published archive.
+tool/
+
 # Local build output.
 build/
 .dart_tool/

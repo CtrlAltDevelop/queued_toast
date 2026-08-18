@@ -33,6 +33,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   ToastPosition _position = ToastPosition.bottom;
+  double _offset = 80;
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +62,18 @@ class _HomePageState extends State<HomePage> {
               onSelectionChanged: (selection) =>
                   setState(() => _position = selection.first),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            // Distance from the top or bottom edge. Ignored at center.
+            Text('Offset from edge: ${_offset.round()} px'),
+            Slider(
+              value: _offset,
+              max: 320,
+              divisions: 32,
+              onChanged: _position == ToastPosition.center
+                  ? null
+                  : (value) => setState(() => _offset = value),
+            ),
+            const SizedBox(height: 8),
             const Text('Styles'),
             const SizedBox(height: 8),
             Wrap(
@@ -75,6 +87,7 @@ class _HomePageState extends State<HomePage> {
                       description: 'A $style toast at ${_position.name}.',
                       style: style,
                       position: _position,
+                      offset: _offset,
                     ),
                     child: Text(style.name),
                   ),
@@ -93,6 +106,7 @@ class _HomePageState extends State<HomePage> {
                     description: 'Only five show at once.',
                     style: ToastStyle.info,
                     position: _position,
+                    offset: _offset,
                     duration: const Duration(seconds: 3),
                   );
                 }
@@ -107,11 +121,13 @@ class _HomePageState extends State<HomePage> {
                   description: 'Sent twice, shown once.',
                   style: ToastStyle.warning,
                   position: _position,
+                  offset: _offset,
                 );
                 Toast.show(
                   description: 'Sent twice, shown once.',
                   style: ToastStyle.warning,
                   position: _position,
+                  offset: _offset,
                 );
               },
               child: const Text('Show a duplicate'),
@@ -122,6 +138,7 @@ class _HomePageState extends State<HomePage> {
                 title: 'Custom',
                 description: 'Own colours, icon and radius.',
                 position: _position,
+                offset: _offset,
                 icon: const Icon(Icons.rocket_launch, color: Colors.white),
                 bgColor: Colors.deepPurple,
                 textColor: Colors.white,

@@ -2,7 +2,7 @@ name: queued_toast
 description: >-
   Overlay toasts for Flutter that queue per screen position, de-duplicate
   identical messages, stack up to five at a time and fade in and out.
-version: 1.0.0
+version: 1.1.0
 homepage: https://github.com/CtrlAltDevelop
 repository: https://github.com/CtrlAltDevelop/queued_toast
 issue_tracker: https://github.com/CtrlAltDevelop/queued_toast/issues
@@ -13,12 +13,24 @@ topics:
   - snackbar
   - overlay
 
-# Shown on the pub.dev listing. Drop the images in screenshots/ and uncomment.
-# Up to 10 entries; png, jpg, gif or webp; 4 MiB each at most.
-# screenshots:
-#   - description: >-
-#       REPLACE ME
-#     path: screenshots/REPLACE_ME.png
+# Shown on the pub.dev listing. Regenerate with tool/generate_media.dart.
+screenshots:
+  - description: >-
+      Seven toasts raised at once at the bottom of the screen: five stack up,
+      the last two wait in the queue for a slot to free up.
+    path: screenshots/queue.gif
+  - description: >-
+      The five styles — success, info, warning, error and minimal — stacked at
+      the centre of a light-themed screen.
+    path: screenshots/styles.png
+  - description: >-
+      One toast at each position, the top and bottom ones pinned 24 and 32
+      logical pixels from their edge.
+    path: screenshots/positions.png
+  - description: >-
+      A stack of toasts on a dark-themed screen, using the dark background
+      palette.
+    path: screenshots/dark.png
 
 environment:
   sdk: ^3.13.0

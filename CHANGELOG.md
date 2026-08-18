@@ -1,20 +1,3 @@
-## 1.1.0
-
-- New `offset` parameter on `Toast.show`, setting how far a `top` or `bottom`
-  toast sits from its edge in logical pixels, measured on top of `margin` and
-  the safe area. Defaults to the previous 30% of the screen height.
-- New `maxWidth` parameter, so long messages wrap instead of spanning the
-  screen, and toasts now respect the safe area.
-- Refreshed default look: higher-contrast surfaces, a hairline border, a
-  stronger backdrop blur, rounded icons, roomier padding, a 14px radius, and a
-  slide-and-fade transition on an ease-out curve.
-- Screenshots and an animated demo on the pub.dev listing and in the README,
-  rendered headlessly by `tool/generate_media.dart` and `tool/assemble_gif.py`.
-- Retuned typography, plus new `ToastTheme` knobs: `fontFamily`,
-  `titleLetterSpacing`, `titleHeight`, `descriptionFontWeight`,
-  `descriptionLetterSpacing`, `descriptionHeight`, `descriptionOpacity`,
-  `lightBorderColor` and `darkBorderColor`.
-
 ## 1.0.0
 
 - Initial release, extracted from an internal application module.
@@ -27,3 +10,17 @@
   icons and colours.
 - `ToastTheme` with light/dark background, text and icon colours, title and
   description text styles, and a merging `copyWith`.
+- `offset` on `Toast.show`, setting how far a `top` or `bottom` toast sits from
+  its edge in logical pixels, measured on top of `margin` and the safe area.
+  Left null it falls back to 30% of the screen height.
+- `maxWidth`, so long messages wrap instead of spanning the screen, and a stack
+  that stays inside the safe area.
+- Default look: higher-contrast surfaces, a hairline border, a
+  stronger backdrop blur, rounded icons, roomier padding, a 14px radius, and a
+  slide-and-fade transition on an ease-out curve.
+- Screenshots and an animated demo on the pub.dev listing and in the README,
+  rendered headlessly by `tool/generate_media.dart` and `tool/assemble_gif.py`.
+- Typography tuned for small overlay text, with `ToastTheme` knobs for `fontFamily`,
+  `titleLetterSpacing`, `titleHeight`, `descriptionFontWeight`,
+  `descriptionLetterSpacing`, `descriptionHeight`, `descriptionOpacity`,
+  `lightBorderColor` and `darkBorderColor`.

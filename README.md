@@ -22,18 +22,22 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 
 - **Three positions** — `top`, `center` and `bottom`, each with its own independent queue.
 - **Adjustable edge offset** — `offset` sets how far a `top` or `bottom` toast sits from its edge, on top of the margin and safe area.
-- **Automatic queueing** — at most five toasts are visible per position; the rest wait their turn.
+- **Automatic queueing** — at most five toasts are visible per position (`Toast.maxVisible`); the rest wait their turn.
 - **De-duplication** — a toast whose title and description match one already shown or queued is dropped.
 - **Five styles** — `error`, `success`, `info`, `warning` and `minimal`, each with a default icon and colour.
 - **Light/dark theming** — `ToastTheme` resolves background, text and icon colours from the ambient `Theme` brightness.
 - **Fully overridable per call** — colours, icon, radius, elevation, padding, margin, max width, offset, and both durations.
 - **Readable by default** — high-contrast surfaces, a hairline border, a blurred backdrop, and tuned type sizing, weight, tracking and line height.
+- **Interactive when you want it** — tap and swipe to dismiss, plus an optional action button. A toast with no callbacks never steals a tap from the screen underneath.
+- **Dismissible by handle** — `Toast.show` returns a `ToastHandle` for closing or inspecting that one toast.
+- **Accessible** — every toast is announced to screen readers, and the slide and fade are skipped when the platform asks to reduce motion.
+- **No third-party dependencies** — nothing but Flutter itself.
 
 ## Install
 
 ```yaml
 dependencies:
-  queued_toast: ^1.0.0
+  queued_toast: ^1.1.0
 ```
 
 ## Usage
@@ -79,7 +83,7 @@ Toast.show(
 | `title` | `null` | Optional bold line above the description. |
 | `style` | `ToastStyle.minimal` | Picks the default background colour and icon. |
 | `position` | `ToastPosition.bottom` | Which queue the toast joins. |
-| `duration` | 2 s | How long the toast stays before reversing out. |
+| `duration` | 2 s | How long the toast stays before reversing out. `Duration.zero` keeps it up until it is dismissed. |
 | `animationDuration` | 300 ms | Slide + fade in/out length. |
 | `offset` | 30% of screen height | Extra distance from the top or bottom edge, in logical pixels. Ignored at `center`. |
 | `icon` | style default | Replaces the built-in icon entirely. |
@@ -88,6 +92,12 @@ Toast.show(
 | `borderRadius` | 14 | Corner radius of the card. |
 | `elevation` | 6 | Material elevation. |
 | `maxWidth` | 420 | Widest the card grows before text wraps. |
+| `maxLines` | `null` | Lines the description may wrap onto before it ellipsizes. |
+| `onTap` | `null` | Called when the card is tapped. |
+| `dismissOnTap` | `false` | Whether a tap also dismisses the card. |
+| `dismissOnSwipe` | `false` | Whether a horizontal drag dismisses the card. |
+| `actionLabel` / `onAction` | `null` | Trailing button and its callback. The button dismisses the toast after running it. |
+| `onDismissed` | `null` | Called once the card has left the screen, however it went. |
 | `padding` | `EdgeInsets.symmetric(horizontal: 16, vertical: 12)` | Inside the card. |
 | `margin` | `EdgeInsets.all(12)` | Between the card and the screen edge. |
 
@@ -101,6 +111,45 @@ Toast.show(
   position: ToastPosition.bottom,
   offset: 24,
 );
+```
+
+### Dismissing and interaction
+
+`Toast.show` returns a `ToastHandle` for the toast it raised:
+
+```dart
+final handle = Toast.show(
+  description: 'Uploading…',
+  duration: Duration.zero, // stays until something dismisses it
+);
+
+await upload();
+handle.dismiss();
+```
+
+Toasts can also be tapped, swiped away, or carry an action button:
+
+```dart
+Toast.show(
+  title: 'Message archived',
+  description: 'Moved to All Mail',
+  actionLabel: 'Undo',
+  onAction: restore,
+  dismissOnSwipe: true,
+  onDismissed: () => log('gone'),
+);
+```
+
+A toast with none of `onTap`, `dismissOnTap`, `dismissOnSwipe` or `onAction` is
+wrapped in an `IgnorePointer`, so it never blocks the screen underneath.
+
+To control the stacks themselves:
+
+```dart
+Toast.maxVisible = 3;                              // cap per position
+Toast.dismissAll(position: ToastPosition.top);     // animate a stack out
+Toast.reset();                                     // clear everything at once
+Toast.visibleCount(), Toast.queuedCount();         // inspect a stack
 ```
 
 ### Theming

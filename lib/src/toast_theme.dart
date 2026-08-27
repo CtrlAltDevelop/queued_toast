@@ -1,15 +1,19 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'enums.dart';
+import 'toast.dart';
 
 /// Colours and text styles shared by every toast.
 ///
 /// Pass an instance to [Toast.init] to restyle the whole app's toasts. Every
-/// field has a sensible default, so override only what you care about.
+/// field has a sensible default, so override only what you care about. The
+/// constructor is `const`, so an app-wide theme can be a compile-time constant.
+@immutable
 class ToastTheme {
   /// Creates a theme, falling back to the built-in defaults for anything
   /// left unset.
-  ToastTheme({
+  const ToastTheme({
     Map<ToastStyle, Color>? lightBackgroundColors,
     Map<ToastStyle, Color>? darkBackgroundColors,
     Color? lightTextColor,
@@ -28,6 +32,10 @@ class ToastTheme {
     double? descriptionLetterSpacing,
     double? descriptionHeight,
     double? descriptionOpacity,
+    double? blurSigma,
+    double? borderWidth,
+    double? backgroundOpacity,
+    double? spacing,
   }) : lightBackgroundColors =
            lightBackgroundColors ?? _defaultLightBackgroundColors,
        darkBackgroundColors =
@@ -48,7 +56,11 @@ class ToastTheme {
        descriptionLetterSpacing =
            descriptionLetterSpacing ?? _defaultDescriptionLetterSpacing,
        descriptionHeight = descriptionHeight ?? _defaultDescriptionHeight,
-       descriptionOpacity = descriptionOpacity ?? _defaultDescriptionOpacity;
+       descriptionOpacity = descriptionOpacity ?? _defaultDescriptionOpacity,
+       blurSigma = blurSigma ?? _defaultBlurSigma,
+       borderWidth = borderWidth ?? _defaultBorderWidth,
+       backgroundOpacity = backgroundOpacity ?? _defaultBackgroundOpacity,
+       spacing = spacing ?? _defaultSpacing;
 
   /// Background colour per style, used when the ambient theme is light.
   final Map<ToastStyle, Color> lightBackgroundColors;
@@ -81,20 +93,34 @@ class ToastTheme {
   /// Opacity applied to the description, so it reads as secondary to the title.
   final double descriptionOpacity;
 
-  static final Map<ToastStyle, Color> _defaultLightBackgroundColors = {
-    ToastStyle.success: const Color(0xFF15803D),
-    ToastStyle.error: const Color(0xFFDC2626),
-    ToastStyle.info: const Color(0xFF2563EB),
-    ToastStyle.warning: const Color(0xFFC2620C),
-    ToastStyle.minimal: const Color(0xFF1F2937),
+  /// Blur radius of the backdrop behind the card. Zero skips the blur, which
+  /// is measurably cheaper on low-end devices and in tests.
+  final double blurSigma;
+
+  /// Width of the hairline border. Zero draws no border.
+  final double borderWidth;
+
+  /// Opacity of the card's background fill, which is what lets [blurSigma]
+  /// show through.
+  final double backgroundOpacity;
+
+  /// Vertical gap between two stacked toasts, in logical pixels.
+  final double spacing;
+
+  static const Map<ToastStyle, Color> _defaultLightBackgroundColors = {
+    ToastStyle.success: Color(0xFF15803D),
+    ToastStyle.error: Color(0xFFDC2626),
+    ToastStyle.info: Color(0xFF2563EB),
+    ToastStyle.warning: Color(0xFFC2620C),
+    ToastStyle.minimal: Color(0xFF1F2937),
   };
 
-  static final Map<ToastStyle, Color> _defaultDarkBackgroundColors = {
-    ToastStyle.success: const Color(0xFF14532D),
-    ToastStyle.error: const Color(0xFF7F1D1D),
-    ToastStyle.info: const Color(0xFF1E3A8A),
-    ToastStyle.warning: const Color(0xFF7C3E06),
-    ToastStyle.minimal: const Color(0xFF111827),
+  static const Map<ToastStyle, Color> _defaultDarkBackgroundColors = {
+    ToastStyle.success: Color(0xFF14532D),
+    ToastStyle.error: Color(0xFF7F1D1D),
+    ToastStyle.info: Color(0xFF1E3A8A),
+    ToastStyle.warning: Color(0xFF7C3E06),
+    ToastStyle.minimal: Color(0xFF111827),
   };
 
   static const Color _defaultLightTextColor = Color(0xFFFFFFFF);
@@ -113,15 +139,28 @@ class ToastTheme {
   static const double _defaultDescriptionLetterSpacing = 0.05;
   static const double _defaultDescriptionHeight = 1.35;
   static const double _defaultDescriptionOpacity = 0.88;
+  static const double _defaultBlurSigma = 12.0;
+  static const double _defaultBorderWidth = 0.8;
+  static const double _defaultBackgroundOpacity = 0.94;
+  static const double _defaultSpacing = 10.0;
 
   /// Resolves the background colour for [style] at [brightness].
   Color getBackgroundColor(ToastStyle style, Brightness brightness) {
-    return brightness == Brightness.dark
-        ? darkBackgroundColors[style]!
-        : lightBackgroundColors[style]!;
+    final colors = brightness == Brightness.dark
+        ? darkBackgroundColors
+        : lightBackgroundColors;
+    // A caller-supplied map may not cover every style, so fall back to the
+    // built-in colour rather than crashing on a null.
+    return colors[style] ??
+        (brightness == Brightness.dark
+            ? _defaultDarkBackgroundColors[style]!
+            : _defaultLightBackgroundColors[style]!);
   }
 
   /// Resolves the title and description colour for [brightness].
+  ///
+  /// [style] is accepted for symmetry with [getBackgroundColor] and is
+  /// reserved for per-style text colours; the built-in resolution ignores it.
   Color getTextColor(ToastStyle style, Brightness brightness) {
     return brightness == Brightness.dark ? darkTextColor : lightTextColor;
   }
@@ -168,8 +207,8 @@ class ToastTheme {
   /// Background-colour maps are merged into the existing ones rather than
   /// replacing them, so overriding one [ToastStyle] leaves the rest intact.
   ToastTheme copyWith({
-    Map<ToastStyle, Color>? backgroundColorOverridesLight,
-    Map<ToastStyle, Color>? backgroundColorOverridesDark,
+    Map<ToastStyle, Color>? lightBackgroundColors,
+    Map<ToastStyle, Color>? darkBackgroundColors,
     Color? lightTextColor,
     Color? darkTextColor,
     Color? lightIconColor,
@@ -186,16 +225,22 @@ class ToastTheme {
     double? descriptionLetterSpacing,
     double? descriptionHeight,
     double? descriptionOpacity,
+    double? blurSigma,
+    double? borderWidth,
+    double? backgroundOpacity,
+    double? spacing,
+    @Deprecated('Renamed to lightBackgroundColors, which also merges.')
+    Map<ToastStyle, Color>? backgroundColorOverridesLight,
+    @Deprecated('Renamed to darkBackgroundColors, which also merges.')
+    Map<ToastStyle, Color>? backgroundColorOverridesDark,
   }) {
-    final newLightBg = Map<ToastStyle, Color>.from(lightBackgroundColors);
-    if (backgroundColorOverridesLight != null) {
-      newLightBg.addAll(backgroundColorOverridesLight);
-    }
+    final newLightBg = Map<ToastStyle, Color>.from(this.lightBackgroundColors)
+      ..addAll(backgroundColorOverridesLight ?? const {})
+      ..addAll(lightBackgroundColors ?? const {});
 
-    final newDarkBg = Map<ToastStyle, Color>.from(darkBackgroundColors);
-    if (backgroundColorOverridesDark != null) {
-      newDarkBg.addAll(backgroundColorOverridesDark);
-    }
+    final newDarkBg = Map<ToastStyle, Color>.from(this.darkBackgroundColors)
+      ..addAll(backgroundColorOverridesDark ?? const {})
+      ..addAll(darkBackgroundColors ?? const {});
 
     return ToastTheme(
       lightBackgroundColors: newLightBg,
@@ -218,6 +263,65 @@ class ToastTheme {
           descriptionLetterSpacing ?? this.descriptionLetterSpacing,
       descriptionHeight: descriptionHeight ?? this.descriptionHeight,
       descriptionOpacity: descriptionOpacity ?? this.descriptionOpacity,
+      blurSigma: blurSigma ?? this.blurSigma,
+      borderWidth: borderWidth ?? this.borderWidth,
+      backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
+      spacing: spacing ?? this.spacing,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! ToastTheme) return false;
+    return mapEquals(other.lightBackgroundColors, lightBackgroundColors) &&
+        mapEquals(other.darkBackgroundColors, darkBackgroundColors) &&
+        other.lightTextColor == lightTextColor &&
+        other.darkTextColor == darkTextColor &&
+        other.lightIconColor == lightIconColor &&
+        other.darkIconColor == darkIconColor &&
+        other.lightBorderColor == lightBorderColor &&
+        other.darkBorderColor == darkBorderColor &&
+        other.fontFamily == fontFamily &&
+        other.titleFontSize == titleFontSize &&
+        other.titleFontWeight == titleFontWeight &&
+        other.titleLetterSpacing == titleLetterSpacing &&
+        other.titleHeight == titleHeight &&
+        other.descriptionFontSize == descriptionFontSize &&
+        other.descriptionFontWeight == descriptionFontWeight &&
+        other.descriptionLetterSpacing == descriptionLetterSpacing &&
+        other.descriptionHeight == descriptionHeight &&
+        other.descriptionOpacity == descriptionOpacity &&
+        other.blurSigma == blurSigma &&
+        other.borderWidth == borderWidth &&
+        other.backgroundOpacity == backgroundOpacity &&
+        other.spacing == spacing;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAll(lightBackgroundColors.entries.map((e) => e.key)),
+    Object.hashAll(lightBackgroundColors.values),
+    Object.hashAll(darkBackgroundColors.values),
+    lightTextColor,
+    darkTextColor,
+    lightIconColor,
+    darkIconColor,
+    lightBorderColor,
+    darkBorderColor,
+    fontFamily,
+    Object.hash(
+      titleFontSize,
+      titleFontWeight,
+      titleLetterSpacing,
+      titleHeight,
+    ),
+    Object.hash(
+      descriptionFontSize,
+      descriptionFontWeight,
+      descriptionLetterSpacing,
+      descriptionHeight,
+      descriptionOpacity,
+    ),
+    Object.hash(blurSigma, borderWidth, backgroundOpacity, spacing),
+  );
 }

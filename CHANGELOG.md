@@ -1,3 +1,30 @@
+## 1.1.0
+
+- `Toast.show` returns a `ToastHandle`, so a single toast can be dismissed
+  (`handle.dismiss()`) or checked (`handle.isActive`) without touching the
+  whole stack.
+- Interaction: `onTap`, `dismissOnTap`, `dismissOnSwipe`, and an optional
+  trailing action button via `actionLabel` + `onAction`. A toast with none of
+  these is wrapped in an `IgnorePointer`, so it never steals a tap from the
+  screen underneath.
+- `onDismissed`, called once the card has left the screen, however it went.
+- `duration: Duration.zero` keeps a toast up until something dismisses it.
+- `maxLines`, capping how far the description wraps before it ellipsizes.
+- `Toast.dismissAll({position})` animates everything out, `Toast.reset()`
+  removes it all without animating, and `Toast.visibleCount` /
+  `Toast.queuedCount` report the state of a stack.
+- `Toast.maxVisible` makes the five-toast cap configurable.
+- Toasts are announced to screen readers, and honour the platform's
+  "reduce motion" setting by skipping the slide and fade.
+- `ToastTheme` is now `const`-constructible and exposes `blurSigma`,
+  `borderWidth`, `backgroundOpacity` and `spacing`.
+- Dropped the `equatable` dependency; the package now has no third-party
+  dependencies at all.
+- Fixed toasts raised in the same frame replacing each other instead of
+  stacking, and timers outliving a dismissed toast.
+- Test suite covering queueing, de-duplication, dismissal, interaction,
+  theming and reduced motion.
+
 ## 1.0.0
 
 - Initial release, extracted from an internal application module.

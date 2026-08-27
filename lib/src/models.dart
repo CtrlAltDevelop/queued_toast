@@ -1,4 +1,5 @@
-import 'package:equatable/equatable.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'enums.dart';
@@ -8,7 +9,8 @@ import 'toast.dart';
 ///
 /// Equality is based on title and description only, which is what lets
 /// [Toast.show] drop duplicates of a message that is already on screen.
-class ToastConfig extends Equatable {
+@immutable
+class ToastConfig {
   /// Creates a toast configuration.
   const ToastConfig({
     required this.position,
@@ -27,6 +29,13 @@ class ToastConfig extends Equatable {
     this.icon,
     this.bgColor,
     this.textColor,
+    this.maxLines,
+    this.onTap,
+    this.onDismissed,
+    this.actionLabel,
+    this.onAction,
+    this.dismissOnTap = false,
+    this.dismissOnSwipe = false,
   });
 
   final ToastPosition position;
@@ -34,7 +43,12 @@ class ToastConfig extends Equatable {
   final String description;
   final Widget? icon;
   final ToastStyle style;
+
+  /// How long the card stays before it animates out.
+  ///
+  /// [Duration.zero] keeps it up until something dismisses it.
   final Duration duration;
+
   final Duration animationDuration;
   final Color? bgColor;
   final Color? textColor;
@@ -47,21 +61,67 @@ class ToastConfig extends Equatable {
   /// Widest the card is allowed to grow before its text wraps.
   final double maxWidth;
 
+  /// Lines the description may wrap onto before it is ellipsized. Null lets it
+  /// grow as tall as it needs.
+  final int? maxLines;
+
+  /// Called when the card is tapped.
+  final VoidCallback? onTap;
+
+  /// Called once the card has left the screen, however it was dismissed.
+  final VoidCallback? onDismissed;
+
+  /// Label of the trailing action button. Null hides the button.
+  final String? actionLabel;
+
+  /// Called when the action button is pressed.
+  final VoidCallback? onAction;
+
+  /// Whether a tap dismisses the card, on top of running [onTap].
+  final bool dismissOnTap;
+
+  /// Whether a horizontal drag dismisses the card.
+  final bool dismissOnSwipe;
+
   /// Distance in logical pixels between the card and the top or bottom edge,
   /// on top of [margin] and the safe area. Null means 30% of the screen
   /// height. Ignored by [ToastPosition.center].
   final double? offset;
 
+  /// Whether the card reacts to pointers at all.
+  ///
+  /// Toasts that do not are wrapped in an `IgnorePointer`, so they never steal
+  /// a tap from the screen underneath.
+  bool get isInteractive =>
+      onTap != null || dismissOnTap || dismissOnSwipe || onAction != null;
+
   @override
-  List<Object?> get props => [title, description];
+  bool operator ==(Object other) =>
+      other is ToastConfig &&
+      other.title == title &&
+      other.description == description;
+
+  @override
+  int get hashCode => Object.hash(title, description);
 }
 
-/// A toast that is currently on screen, pairing its [config] with the
-/// [controller] driving its fade in and out.
+/// One toast tracked by [Toast], either on screen or waiting in a queue.
 class ToastItem {
-  /// Binds a configuration to the animation controller animating it.
-  ToastItem(this.config, this.controller);
+  /// Binds a configuration to the controller animating it.
+  ToastItem({required this.id, required this.config, this.controller});
+
+  /// Identifies this toast for the lifetime of the queue it sits in.
+  final int id;
 
   final ToastConfig config;
-  final AnimationController controller;
+
+  /// Drives the slide and fade. Null while the toast is still queued.
+  AnimationController? controller;
+
+  /// Fires when [ToastConfig.duration] elapses. Null for a toast that has no
+  /// timed dismissal, or whose timer has already been cancelled.
+  Timer? timer;
+
+  /// Set once the toast starts animating out, so it is only dismissed once.
+  bool isLeaving = false;
 }

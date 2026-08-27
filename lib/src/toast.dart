@@ -1,11 +1,57 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'enums.dart';
 import 'models.dart';
 import 'toast_theme.dart';
+
+/// A live reference to one toast raised by [Toast.show].
+///
+/// Keep it to dismiss the toast early, or to check whether it is still around:
+///
+/// ```dart
+/// final saving = Toast.show(description: 'Saving…', duration: Duration.zero);
+/// await repository.save();
+/// saving.dismiss();
+/// ```
+@immutable
+class ToastHandle {
+  const ToastHandle._(this.id);
+
+  /// Identifies the toast inside its position's queue.
+  final int id;
+
+  /// Whether the toast is still on screen or still waiting in its queue.
+  bool get isActive => Toast.instance.isActive(id);
+
+  /// Animates the toast out, whether it is on screen or still queued.
+  ///
+  /// A no-op once the toast is gone, so it is safe to call more than once.
+  void dismiss() => Toast.instance.dismissById(id);
+
+  @override
+  bool operator ==(Object other) => other is ToastHandle && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+}
+
+/// Drives the toast animations without borrowing a widget's ticker.
+///
+/// Tying the controllers to the navigator's `OverlayState` would make a
+/// navigator teardown while a toast is on screen throw, so the toasts own
+/// their tickers and dispose them themselves.
+class _ToastTickerProvider implements TickerProvider {
+  const _ToastTickerProvider();
+
+  @override
+  Ticker createTicker(TickerCallback onTick) =>
+      Ticker(onTick, debugLabel: 'queued_toast');
+}
 
 /// Shows overlay toasts that queue per screen position.
 ///
@@ -13,10 +59,10 @@ import 'toast_theme.dart';
 /// no `BuildContext` is needed at the call site, so toasts can be raised from
 /// blocs, repositories and other non-widget code.
 ///
-/// Each [ToastPosition] keeps its own queue. At most five toasts per position
-/// are visible at a time; the rest wait. A toast whose title and description
-/// match one already visible or already queued is dropped rather than shown
-/// twice.
+/// Each [ToastPosition] keeps its own queue. At most [maxVisible] toasts per
+/// position are on screen at a time; the rest wait. A toast whose title and
+/// description match one already visible or already queued is dropped rather
+/// than shown twice, and [show] hands back the existing one's handle.
 class Toast {
   Toast._();
 
@@ -31,26 +77,41 @@ class Toast {
   static GlobalKey<NavigatorState>? navigatorKey;
 
   /// Colours and text styles applied to every toast, unless overridden per call.
-  static ToastTheme theme = ToastTheme();
+  static ToastTheme theme = const ToastTheme();
+
+  /// The [maxVisible] used when [init] is not told otherwise.
+  static const int defaultMaxVisible = 5;
+
+  /// How many toasts one position shows at once before the rest queue.
+  static int maxVisible = defaultMaxVisible;
 
   /// Wires up the toast overlay. Call once, before [show].
   ///
   /// [navigatorKey] must be the same key passed to your `MaterialApp`, since
   /// toasts are inserted into that navigator's overlay. Pass [theme] to restyle
-  /// every toast at once.
+  /// every toast at once, and [maxVisible] to change how many toasts a single
+  /// position shows before the rest queue.
+  ///
+  /// Calling [init] again with a different key clears anything still on screen,
+  /// since it belonged to the old navigator.
   static void init({
     required GlobalKey<NavigatorState> navigatorKey,
     ToastTheme? theme,
+    int maxVisible = defaultMaxVisible,
   }) {
+    assert(maxVisible >= 1, 'maxVisible must be at least 1.');
+    if (Toast.navigatorKey != null && Toast.navigatorKey != navigatorKey) {
+      instance._reset();
+    }
     Toast.navigatorKey = navigatorKey;
+    Toast.maxVisible = maxVisible;
     if (theme != null) {
       Toast.theme = theme;
     }
   }
 
-  final Map<ToastPosition, Queue<ToastConfig>> _pendingToasts = {};
-
-  /// Shows a toast, or queues it if [position] already has five on screen.
+  /// Shows a toast, or queues it if [position] already has [maxVisible] on
+  /// screen.
   ///
   /// Only [description] is required. [style] picks the default background
   /// colour and icon, both of which [bgColor], [textColor] and [icon] override
@@ -58,7 +119,8 @@ class Toast {
   ///
   /// The toast slides and fades in over [animationDuration], stays for
   /// [duration], then animates out and releases its slot to the next queued
-  /// toast.
+  /// toast. Pass [Duration.zero] as [duration] to keep it up until something
+  /// dismisses it — the returned [ToastHandle], [dismissAll], a tap, or a swipe.
   ///
   /// [offset] moves a `top` or `bottom` toast away from that edge by a fixed
   /// number of logical pixels, measured on top of [margin] and the safe area.
@@ -66,12 +128,18 @@ class Toast {
   /// [ToastPosition.center]. Only the offset of the oldest toast still on
   /// screen at a position is applied, since one position is one stack.
   ///
+  /// A toast is transparent to pointers unless it is given something to do
+  /// with them: [onTap], [dismissOnTap], [dismissOnSwipe] or [onAction]. That
+  /// keeps the default toast from ever stealing a tap from the screen below.
+  /// [actionLabel] adds a trailing button that runs [onAction] and dismisses
+  /// the toast. [onDismissed] runs once the toast has left, however it went.
+  ///
   /// Identical toasts are de-duplicated: if one with the same title and
-  /// description is already visible or pending at this position, this call is
-  /// a no-op.
+  /// description is already visible or pending at this position, this call
+  /// shows nothing new and returns the handle of that existing toast.
   ///
   /// Throws if [init] has not been called.
-  static void show({
+  static ToastHandle show({
     required String description,
     double iconSize = 20.0,
     double elevation = 6.0,
@@ -86,143 +154,323 @@ class Toast {
       vertical: 12,
     ),
     EdgeInsets margin = const EdgeInsets.all(12),
+    bool dismissOnTap = false,
+    bool dismissOnSwipe = false,
     double? offset,
+    int? maxLines,
     String? title,
     Widget? icon,
     Color? bgColor,
     Color? textColor,
+    String? actionLabel,
+    VoidCallback? onAction,
+    VoidCallback? onTap,
+    VoidCallback? onDismissed,
   }) {
     if (navigatorKey == null) {
       throw Exception(
         'Toast not initialized. Please call Toast.init() with the root navigator key.',
       );
     }
-    instance._show(
-      description: description,
-      style: style,
-      position: position,
-      title: title,
-      icon: icon,
-      duration: duration,
-      animationDuration: animationDuration,
-      bgColor: bgColor,
-      textColor: textColor,
-      iconSize: iconSize,
-      borderRadius: borderRadius,
-      elevation: elevation,
-      padding: padding,
-      margin: margin,
-      maxWidth: maxWidth,
-      offset: offset,
+    assert(
+      duration >= Duration.zero,
+      'duration must not be negative; use Duration.zero for a toast that '
+      'stays until it is dismissed.',
+    );
+    assert(
+      actionLabel == null || onAction != null,
+      'actionLabel needs an onAction callback to run.',
+    );
+
+    return instance._show(
+      ToastConfig(
+        position: position,
+        title: title,
+        description: description,
+        icon: icon,
+        style: style,
+        duration: duration,
+        animationDuration: animationDuration,
+        bgColor: bgColor,
+        textColor: textColor,
+        iconSize: iconSize,
+        borderRadius: borderRadius,
+        elevation: elevation,
+        padding: padding,
+        margin: margin,
+        maxWidth: maxWidth,
+        maxLines: maxLines,
+        offset: offset,
+        dismissOnTap: dismissOnTap,
+        dismissOnSwipe: dismissOnSwipe,
+        actionLabel: actionLabel,
+        onAction: onAction,
+        onTap: onTap,
+        onDismissed: onDismissed,
+      ),
     );
   }
+
+  /// Animates out every toast, and drops everything still queued.
+  ///
+  /// Pass [position] to clear one stack and leave the others alone.
+  static void dismissAll({ToastPosition? position}) =>
+      instance._dismissAll(position);
+
+  /// Removes every toast at once, without animating, and clears the queues.
+  ///
+  /// Unlike [dismissAll] this does not run `onDismissed` callbacks and does
+  /// not wait for an animation, which is what makes it the right teardown for
+  /// tests and for an app that is disposing its navigator.
+  static void reset() => instance._reset();
+
+  /// How many toasts are on screen, at [position] or across all of them.
+  static int visibleCount({ToastPosition? position}) =>
+      instance._countIn(instance._activeToasts, position);
+
+  /// How many toasts are waiting for a slot, at [position] or across all of
+  /// them.
+  static int queuedCount({ToastPosition? position}) =>
+      instance._countIn(instance._pendingToasts, position);
+
+  static const _ticker = _ToastTickerProvider();
+
+  final Map<ToastPosition, Queue<ToastItem>> _pendingToasts = {};
 
   final Map<ToastPosition, List<ToastItem>> _activeToasts = {};
 
   final Map<ToastPosition, OverlayEntry?> _overlayEntries = {};
 
-  void _show({
-    required String description,
-    required ToastStyle style,
-    required ToastPosition position,
-    required Duration duration,
-    required Duration animationDuration,
-    required double iconSize,
-    required double borderRadius,
-    required double elevation,
-    required EdgeInsets padding,
-    required EdgeInsets margin,
-    required double maxWidth,
-    double? offset,
-    String? title,
-    Widget? icon,
-    Color? bgColor,
-    Color? textColor,
-  }) {
-    final config = ToastConfig(
-      position: position,
-      title: title,
-      description: description,
-      icon: icon,
-      style: style,
-      duration: duration,
-      animationDuration: animationDuration,
-      bgColor: bgColor,
-      textColor: textColor,
-      iconSize: iconSize,
-      borderRadius: borderRadius,
-      elevation: elevation,
-      padding: padding,
-      margin: margin,
-      maxWidth: maxWidth,
-      offset: offset,
-    );
+  /// The overlay each entry was inserted into, so a replaced navigator is
+  /// noticed instead of silently swallowing every later toast.
+  final Map<ToastPosition, OverlayState?> _hostOverlays = {};
 
-    _pendingToasts.putIfAbsent(position, Queue<ToastConfig>.new);
-    _activeToasts.putIfAbsent(position, () => <ToastItem>[]);
+  /// Positions with a post-frame drain already booked, so a burst of toasts
+  /// raised before the navigator mounts books only one.
+  final Set<ToastPosition> _drainScheduled = <ToastPosition>{};
 
-    if (_activeToasts[position]!.any((item) => item.config == config)) {
+  int _nextId = 0;
+
+  ToastHandle _show(ToastConfig config) {
+    final position = config.position;
+    final active = _activeToasts.putIfAbsent(position, () => <ToastItem>[]);
+    final pending = _pendingToasts.putIfAbsent(position, Queue<ToastItem>.new);
+
+    for (final existing in active.followedBy(pending)) {
+      if (existing.config == config) {
+        return ToastHandle._(existing.id);
+      }
+    }
+
+    final item = ToastItem(id: _nextId++, config: config);
+    _enqueue(item);
+    return ToastHandle._(item.id);
+  }
+
+  /// Shows [item] if its position has a free slot and an overlay to draw into,
+  /// and queues it otherwise.
+  void _enqueue(ToastItem item) {
+    final position = item.config.position;
+    if (_activeToasts[position]!.length < maxVisible && _addToast(item)) {
       return;
     }
 
-    if (_pendingToasts[position]!.any((pending) => pending == config)) {
-      return;
-    }
-
-    const maxShown = 5;
-    if (_activeToasts[position]!.length < maxShown) {
-      _addToast(config);
-    } else {
-      _pendingToasts[position]!.add(config);
+    _pendingToasts[position]!.add(item);
+    if (_overlayEntries[position] == null) {
+      // Nothing is on screen to free up a slot later, so the only reason to be
+      // here is that the navigator has not mounted yet — a toast raised from
+      // `main()`, say. Come back for it once it has.
+      _scheduleDrain(position);
     }
   }
 
-  void _addToast(ToastConfig config) {
-    final position = config.position;
+  /// Puts [item] on screen. Returns false, having changed nothing, when there
+  /// is no overlay to insert it into yet.
+  bool _addToast(ToastItem item) {
+    final position = item.config.position;
     final overlay = navigatorKey?.currentState?.overlay;
-    if (overlay == null) return;
+    if (overlay == null) return false;
 
-    if (_overlayEntries[position] == null) {
-      _overlayEntries[position] = OverlayEntry(
-        builder: (ctx) => _buildOverlay(ctx, position),
-      );
-      overlay.insert(_overlayEntries[position]!);
-    }
-
-    final item = ToastItem(
-      config,
-      AnimationController(vsync: overlay, duration: config.animationDuration),
+    final entry = _ensureEntry(position, overlay);
+    final controller = AnimationController(
+      vsync: _ticker,
+      duration: item.config.animationDuration,
     );
-    final insertIndex = position == ToastPosition.bottom
-        ? _activeToasts[position]!.length
-        : 0;
-    _activeToasts[position]!.insert(insertIndex, item);
-    item.controller.forward();
-    _overlayEntries[position]?.markNeedsBuild();
+    item.controller = controller;
 
-    Future.delayed(config.duration, () {
-      if (item.controller.status == AnimationStatus.dismissed) return;
-      item.controller.reverse().whenComplete(
-        () => _removeToast(position, item),
-      );
+    final active = _activeToasts[position]!;
+    // The bottom stack grows downwards and the other two grow away from their
+    // anchor, so the newest toast goes to whichever end reads as "latest".
+    active.insert(position == ToastPosition.bottom ? active.length : 0, item);
+    controller.forward();
+    entry.markNeedsBuild();
+
+    if (item.config.duration > Duration.zero) {
+      item.timer = Timer(item.config.duration, () => _dismiss(item));
+    }
+    return true;
+  }
+
+  /// Moves queued toasts onto the screen while [position] has free slots.
+  void _promote(ToastPosition position) {
+    final pending = _pendingToasts[position];
+    final active = _activeToasts[position];
+    if (pending == null || active == null) return;
+
+    while (pending.isNotEmpty && active.length < maxVisible) {
+      if (!_addToast(pending.first)) return;
+      pending.removeFirst();
+    }
+  }
+
+  void _scheduleDrain(ToastPosition position) {
+    if (!_drainScheduled.add(position)) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _drainScheduled.remove(position);
+      _promote(position);
     });
   }
 
-  void _removeToast(ToastPosition position, ToastItem item) {
-    _activeToasts[position]!.remove(item);
-    item.controller.dispose();
+  OverlayEntry _ensureEntry(ToastPosition position, OverlayState overlay) {
+    final existing = _overlayEntries[position];
+    if (existing != null) {
+      // `OverlayEntry.mounted` is no help here: it stays false until the
+      // overlay first builds the entry, which is a frame away. Comparing the
+      // host instead catches the case that matters — a navigator that was
+      // replaced, taking the whole stack off screen with it.
+      if (_hostOverlays[position] == overlay) return existing;
+      _discard(position);
+    }
 
-    if (_activeToasts[position]!.isEmpty) {
-      _overlayEntries[position]?.remove();
-      _overlayEntries[position] = null;
+    final entry = OverlayEntry(builder: (ctx) => _buildOverlay(ctx, position));
+    _overlayEntries[position] = entry;
+    _hostOverlays[position] = overlay;
+    overlay.insert(entry);
+    return entry;
+  }
+
+  /// Takes [position]'s entry out of its overlay and releases it.
+  void _detachEntry(ToastPosition position) {
+    final entry = _overlayEntries[position];
+    _overlayEntries[position] = null;
+    _hostOverlays[position] = null;
+    if (entry == null) return;
+    entry.remove();
+    entry.dispose();
+  }
+
+  void _dismiss(ToastItem item) {
+    item.timer?.cancel();
+    item.timer = null;
+    if (item.isLeaving) return;
+
+    final controller = item.controller;
+    if (controller == null) {
+      // Still queued: it never reached the screen, so just drop it.
+      _pendingToasts[item.config.position]?.remove(item);
+      item.config.onDismissed?.call();
+      return;
+    }
+
+    item.isLeaving = true;
+    controller.reverse().whenComplete(() => _removeToast(item));
+  }
+
+  void _removeToast(ToastItem item) {
+    final position = item.config.position;
+    final active = _activeToasts[position];
+    // Already reaped — a swipe and the timer can both land on the same toast.
+    if (active == null || !active.remove(item)) return;
+
+    item.timer?.cancel();
+    item.timer = null;
+    item.controller?.dispose();
+    item.controller = null;
+
+    final pending = _pendingToasts[position];
+    if (active.isEmpty && (pending == null || pending.isEmpty)) {
+      _detachEntry(position);
     } else {
       _overlayEntries[position]?.markNeedsBuild();
     }
 
-    if (_pendingToasts[position]?.isNotEmpty ?? false) {
-      _addToast(_pendingToasts[position]!.removeFirst());
+    item.config.onDismissed?.call();
+    _promote(position);
+  }
+
+  void _dismissAll(ToastPosition? position) {
+    for (final each in _positions(position)) {
+      final pending = _pendingToasts[each];
+      if (pending != null) {
+        final dropped = pending.toList(growable: false);
+        pending.clear();
+        for (final item in dropped) {
+          item.config.onDismissed?.call();
+        }
+      }
+      // Copied, since dismissing mutates the active list.
+      for (final item in _activeToasts[each]?.toList() ?? const <ToastItem>[]) {
+        _dismiss(item);
+      }
     }
   }
+
+  void _reset() {
+    for (final position in ToastPosition.values) {
+      _pendingToasts[position]?.clear();
+      _discard(position);
+    }
+  }
+
+  /// Tears down everything on screen at [position] without animating it out.
+  void _discard(ToastPosition position) {
+    for (final item in _activeToasts[position] ?? const <ToastItem>[]) {
+      item.timer?.cancel();
+      item.timer = null;
+      item.controller?.dispose();
+      item.controller = null;
+    }
+    _activeToasts[position]?.clear();
+    _detachEntry(position);
+  }
+
+  /// Whether the toast with [id] is still on screen or still queued.
+  ///
+  /// Prefer [ToastHandle.isActive], which reads better at the call site.
+  bool isActive(int id) {
+    for (final position in ToastPosition.values) {
+      final active = _activeToasts[position];
+      if (active != null && active.any((item) => item.id == id)) return true;
+      final pending = _pendingToasts[position];
+      if (pending != null && pending.any((item) => item.id == id)) return true;
+    }
+    return false;
+  }
+
+  /// Dismisses the toast with [id], wherever it sits.
+  ///
+  /// Prefer [ToastHandle.dismiss], which reads better at the call site.
+  void dismissById(int id) {
+    for (final position in ToastPosition.values) {
+      final match =
+          _activeToasts[position]?.firstWhereOrNull((item) => item.id == id) ??
+          _pendingToasts[position]?.firstWhereOrNull((item) => item.id == id);
+      if (match != null) {
+        _dismiss(match);
+        return;
+      }
+    }
+  }
+
+  Iterable<ToastPosition> _positions(ToastPosition? position) =>
+      position == null ? ToastPosition.values : [position];
+
+  int _countIn(
+    Map<ToastPosition, Iterable<ToastItem>> source,
+    ToastPosition? position,
+  ) => _positions(
+    position,
+  ).fold(0, (sum, each) => sum + (source[each]?.length ?? 0));
 
   Widget _buildOverlay(BuildContext context, ToastPosition position) {
     final effectiveAlignment = switch (position) {
@@ -232,69 +480,92 @@ class Toast {
     };
 
     final items = _activeToasts[position]!;
-    final mediaQuery = MediaQuery.of(context);
     // The oldest toast still on screen owns the stack's margin and offset, so
     // the whole stack does not jump as toasts come and go.
     final anchor = items.isNotEmpty ? items.first.config : null;
     final margin = anchor?.margin ?? EdgeInsets.zero;
-    final offset = anchor?.offset ?? 0.3 * mediaQuery.size.height;
+    final offset = anchor?.offset ?? 0.3 * MediaQuery.sizeOf(context).height;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     final dynamicPadding = margin.copyWith(
       top: position == ToastPosition.top ? margin.top + offset : null,
       bottom: position == ToastPosition.bottom ? margin.bottom + offset : null,
     );
 
-    return IgnorePointer(
-      child: SafeArea(
-        child: Align(
-          alignment: effectiveAlignment,
-          child: Padding(
-            padding: dynamicPadding,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: switch (position) {
-                ToastPosition.top => MainAxisAlignment.start,
-                ToastPosition.center => MainAxisAlignment.center,
-                ToastPosition.bottom => MainAxisAlignment.end,
-              },
-              children: items.map((item) {
-                final animation = CurvedAnimation(
-                  parent: item.controller,
-                  curve: Curves.easeOutCubic,
-                  reverseCurve: Curves.easeInCubic,
-                );
-
-                // Toasts drift in from the edge they are anchored to.
-                final slideBegin = switch (position) {
-                  ToastPosition.top => const Offset(0, -0.35),
-                  ToastPosition.center => const Offset(0, 0.12),
-                  ToastPosition.bottom => const Offset(0, 0.35),
-                };
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5.0),
-                  child: FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: slideBegin,
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: Center(
-                        child: _buildToastWidget(context, item.config),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
+    return SafeArea(
+      child: Align(
+        alignment: effectiveAlignment,
+        child: Padding(
+          padding: dynamicPadding,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: theme.spacing,
+            mainAxisAlignment: switch (position) {
+              ToastPosition.top => MainAxisAlignment.start,
+              ToastPosition.center => MainAxisAlignment.center,
+              ToastPosition.bottom => MainAxisAlignment.end,
+            },
+            children: [
+              for (final item in items)
+                _buildAnimatedToast(context, position, item, reduceMotion),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildToastWidget(BuildContext context, ToastConfig config) {
+  Widget _buildAnimatedToast(
+    BuildContext context,
+    ToastPosition position,
+    ToastItem item,
+    bool reduceMotion,
+  ) {
+    final config = item.config;
+    Widget child = Center(child: _buildToastWidget(context, item));
+
+    if (config.dismissOnSwipe) {
+      child = Dismissible(
+        key: ValueKey<int>(item.id),
+        direction: DismissDirection.horizontal,
+        onDismissed: (_) => _removeToast(item),
+        child: child,
+      );
+    }
+
+    final controller = item.controller;
+    if (controller != null && !reduceMotion) {
+      final animation = CurvedAnimation(
+        parent: controller,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+
+      // Toasts drift in from the edge they are anchored to.
+      final slideBegin = switch (position) {
+        ToastPosition.top => const Offset(0, -0.35),
+        ToastPosition.center => const Offset(0, 0.12),
+        ToastPosition.bottom => const Offset(0, 0.35),
+      };
+
+      child = FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: slideBegin,
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
+        ),
+      );
+    }
+
+    // A toast with nothing to do with a pointer must never eat one.
+    return config.isInteractive ? child : IgnorePointer(child: child);
+  }
+
+  Widget _buildToastWidget(BuildContext context, ToastItem item) {
+    final config = item.config;
     final brightness = Theme.of(context).brightness;
     final effectiveBgColor =
         config.bgColor ?? theme.getBackgroundColor(config.style, brightness);
@@ -325,23 +596,40 @@ class Toast {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (config.title != null)
+        if (config.title != null) ...[
           Text(config.title!, style: theme.getTitleStyle(effectiveTextColor)),
-        if (config.title != null) const SizedBox(height: 3.0),
+          const SizedBox(height: 3.0),
+        ],
         Text(
           config.description,
+          maxLines: config.maxLines,
+          overflow: config.maxLines != null ? TextOverflow.ellipsis : null,
           style: theme.getDescriptionStyle(effectiveTextColor),
         ),
       ],
     );
 
-    final Widget toastContent = Container(
+    // One announcement for the whole message, rather than one per line, and
+    // marked live so a screen reader reads it as it appears.
+    final Widget announced = Semantics(
+      container: true,
+      liveRegion: true,
+      label: [config.title, config.description].nonNulls.join('. '),
+      child: ExcludeSemantics(child: content),
+    );
+
+    Widget card = Container(
       padding: config.padding,
       decoration: BoxDecoration(
         // Slightly translucent, so the blur behind the card actually shows.
-        color: effectiveBgColor.withValues(alpha: 0.94),
+        color: effectiveBgColor.withValues(alpha: theme.backgroundOpacity),
         borderRadius: BorderRadius.circular(config.borderRadius),
-        border: Border.all(color: theme.getBorderColor(brightness), width: 0.8),
+        border: theme.borderWidth > 0
+            ? Border.all(
+                color: theme.getBorderColor(brightness),
+                width: theme.borderWidth,
+              )
+            : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -349,10 +637,54 @@ class Toast {
         children: [
           effectiveIcon,
           if (hasIcon) const SizedBox(width: 12.0),
-          Flexible(child: content),
+          Flexible(child: announced),
+          if (config.actionLabel != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 8.0),
+              child: TextButton(
+                onPressed: () {
+                  config.onAction?.call();
+                  _dismiss(item);
+                },
+                style: TextButton.styleFrom(
+                  foregroundColor: effectiveTextColor,
+                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8.0,
+                    vertical: 4.0,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: theme
+                      .getTitleStyle(effectiveTextColor)
+                      .copyWith(fontWeight: FontWeight.w700),
+                ),
+                child: Text(config.actionLabel!),
+              ),
+            ),
         ],
       ),
     );
+
+    if (theme.blurSigma > 0) {
+      card = BackdropFilter(
+        filter: ImageFilter.blur(
+          sigmaX: theme.blurSigma,
+          sigmaY: theme.blurSigma,
+        ),
+        child: card,
+      );
+    }
+
+    if (config.onTap != null || config.dismissOnTap) {
+      card = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          config.onTap?.call();
+          if (config.dismissOnTap) _dismiss(item);
+        },
+        child: card,
+      );
+    }
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: config.maxWidth),
@@ -363,12 +695,18 @@ class Toast {
         borderRadius: BorderRadius.circular(config.borderRadius),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(config.borderRadius),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 12.0, sigmaY: 12.0),
-            child: toastContent,
-          ),
+          child: card,
         ),
       ),
     );
+  }
+}
+
+extension _FirstWhereOrNull<T> on Iterable<T> {
+  T? firstWhereOrNull(bool Function(T element) test) {
+    for (final element in this) {
+      if (test(element)) return element;
+    }
+    return null;
   }
 }

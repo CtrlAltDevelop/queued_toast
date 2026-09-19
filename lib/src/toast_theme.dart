@@ -299,9 +299,8 @@ class ToastTheme {
 
   @override
   int get hashCode => Object.hash(
-    Object.hashAll(lightBackgroundColors.entries.map((e) => e.key)),
-    Object.hashAll(lightBackgroundColors.values),
-    Object.hashAll(darkBackgroundColors.values),
+    _hashColors(lightBackgroundColors),
+    _hashColors(darkBackgroundColors),
     lightTextColor,
     darkTextColor,
     lightIconColor,
@@ -324,4 +323,9 @@ class ToastTheme {
     ),
     Object.hash(blurSigma, borderWidth, backgroundOpacity, spacing),
   );
+
+  /// Hashes [colors] in [ToastStyle] order, so two maps that are equal but
+  /// were built in a different order hash the same.
+  static int _hashColors(Map<ToastStyle, Color> colors) =>
+      Object.hashAll([for (final style in ToastStyle.values) colors[style]]);
 }

@@ -319,6 +319,23 @@ void main() {
       expect(Toast.visibleCount(), 1);
     });
 
+    toastTest('a toast that is leaving does not swallow a fresh one', (
+      tester,
+    ) async {
+      await pumpHost(tester);
+      final first = Toast.show(description: 'again', duration: Duration.zero);
+      await settleIn(tester);
+
+      first.dismiss();
+      final second = Toast.show(description: 'again', duration: Duration.zero);
+      await settleOut(tester);
+      await settleIn(tester);
+
+      expect(second, isNot(first));
+      expect(second.isActive, isTrue);
+      expect(find.text('again'), findsOneWidget);
+    });
+
     toastTest('a duplicate of a queued toast is dropped too', (tester) async {
       await pumpHost(tester, maxVisible: 1);
       Toast.show(description: 'first', duration: Duration.zero);
@@ -465,6 +482,24 @@ void main() {
 
       expect(find.text('gone'), findsNothing);
       expect(Toast.visibleCount(), 0);
+    });
+
+    toastTest('dismissing a queued toast twice reports it once', (
+      tester,
+    ) async {
+      await pumpHost(tester, maxVisible: 1);
+      var dismissed = 0;
+      Toast.show(description: 'front', duration: Duration.zero);
+      final queued = Toast.show(
+        description: 'queued',
+        duration: Duration.zero,
+        onDismissed: () => dismissed++,
+      );
+
+      queued.dismiss();
+      queued.dismiss();
+
+      expect(dismissed, 1);
     });
 
     toastTest('onDismissed runs once the toast has left', (tester) async {

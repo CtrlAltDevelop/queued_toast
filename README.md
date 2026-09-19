@@ -1,5 +1,10 @@
 # queued_toast
 
+[![pub package](https://img.shields.io/pub/v/queued_toast.svg)](https://pub.dev/packages/queued_toast)
+[![pub points](https://img.shields.io/pub/points/queued_toast)](https://pub.dev/packages/queued_toast/score)
+[![CI](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/CtrlAltDevelop/queued_toast/blob/main/LICENSE)
+
 Overlay toasts for Flutter that **queue per screen position**, de-duplicate identical
 messages, stack up to five at a time, and slide/fade in and out — all without a
 `BuildContext` at the call site.
@@ -37,8 +42,10 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 
 ```yaml
 dependencies:
-  queued_toast: ^1.1.0
+  queued_toast: ">=1.1.1 <2.0.0"
 ```
+
+Requires Flutter 3.44.0 or newer — Dart 3.12.0 or newer.
 
 ## Usage
 

@@ -257,7 +257,9 @@ class Toast {
     final pending = _pendingToasts.putIfAbsent(position, Queue<ToastItem>.new);
 
     for (final existing in active.followedBy(pending)) {
-      if (existing.config == config) {
+      // A toast on its way out is as good as gone; matching it would swallow
+      // the new one and hand back a handle that is about to go inactive.
+      if (!existing.isLeaving && existing.config == config) {
         return ToastHandle._(existing.id);
       }
     }
@@ -367,6 +369,7 @@ class Toast {
     final controller = item.controller;
     if (controller == null) {
       // Still queued: it never reached the screen, so just drop it.
+      item.isLeaving = true;
       _pendingToasts[item.config.position]?.remove(item);
       item.config.onDismissed?.call();
       return;

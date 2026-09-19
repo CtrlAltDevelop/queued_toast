@@ -1,3 +1,22 @@
+## 1.1.1
+
+- Fixed: a toast raised while an identical one was animating out was dropped
+  and handed back the dying toast's handle; leaving toasts no longer count as
+  duplicates.
+- Fixed: dismissing a queued toast more than once ran its `onDismissed`
+  callback more than once.
+- Fixed: `ToastTheme.hashCode` depended on the insertion order of its colour
+  maps, so equal themes could hash differently.
+- CI moved to the shared reusable workflow in
+  CtrlAltDevelop/ci-workflows: formatting, `analyze --fatal-infos`, the tests,
+  the example, a changelog entry per version, and a pana score with no points
+  lost — the same gate across every package here.
+- Dependency bounds are explicit ranges rather than carets — a floor that
+  resolves on the supported SDK, the next major as the ceiling — so a consumer
+  already on an older version in the same major is not forced to move.
+- The README carries the pub, pub points, CI and licence badges the other
+  packages here carry.
+
 ## 1.1.0
 
 - `Toast.show` returns a `ToastHandle`, so a single toast can be dismissed

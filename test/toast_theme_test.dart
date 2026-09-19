@@ -3,6 +3,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:queued_toast/queued_toast.dart';
 
 void main() {
+  test('equal themes hash alike whatever order their maps were built in', () {
+    final a = const ToastTheme().copyWith(
+      lightBackgroundColors: {
+        ToastStyle.info: const Color(0xFF111111),
+        ToastStyle.error: const Color(0xFF222222),
+      },
+    );
+    final b = const ToastTheme().copyWith(
+      lightBackgroundColors: {
+        ToastStyle.error: const Color(0xFF222222),
+        ToastStyle.info: const Color(0xFF111111),
+      },
+    );
+    expect(a, b);
+    expect(a.hashCode, b.hashCode);
+  });
+
   group('defaults', () {
     test(
       'the constructor is const, so a theme can be a compile-time value',

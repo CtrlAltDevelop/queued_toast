@@ -36,10 +36,12 @@ environment:
   sdk: ^3.12.0
   flutter: ">=3.44.0"
 
-# No third-party dependencies: the package needs nothing but Flutter itself.
+# Flutter's Material library now ships as its own package; the widgets and
+# icons come from it rather than from `package:flutter/material.dart`.
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ">=1.0.0 <2.0.0"
 
 dev_dependencies:
   flutter_lints: ">=6.0.0 <7.0.0"

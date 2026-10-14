@@ -16,6 +16,8 @@
   ahead of them.
 - Fixed: a toast raised before the navigator mounted was never retried if the
   first frame still had no overlay.
+- Material widgets and icons now come from the `material_ui` package
+  (`>=1.0.0 <2.0.0`) instead of `package:flutter/material.dart`.
 - Publishing to pub.dev is automated: pushing a `vX.Y.Z` tag on main publishes
   that version through GitHub Actions, after checking it against the pubspec
   and the changelog.

@@ -36,7 +36,7 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 - **Interactive when you want it** — tap and swipe to dismiss, plus an optional action button. A toast with no callbacks never steals a tap from the screen underneath.
 - **Dismissible by handle** — `Toast.show` returns a `ToastHandle` for closing or inspecting that one toast.
 - **Accessible** — every toast is announced to screen readers, and the slide and fade are skipped when the platform asks to reduce motion.
-- **No third-party dependencies** — nothing but Flutter itself.
+- **Light on dependencies** — Flutter and its `material_ui` package, nothing else.
 
 ## Install
 

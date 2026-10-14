@@ -1,3 +1,25 @@
+## 1.2.0
+
+- `ToastHandle.closed`, a `Future` that completes once the toast is gone —
+  dismissed, timed out, swiped, dropped from the queue or torn down by
+  `Toast.reset()`.
+- `pauseOnHover` (on by default): a mouse resting on an interactive toast holds
+  its `duration` timer, so its action button can be reached.
+- Fixed: `Toast.show` from `initState` or `build` threw "markNeedsBuild called
+  during build"; the toast now waits for the end of the frame.
+- Fixed: a bottom toast with a small `offset` was hidden behind the on-screen
+  keyboard.
+- Fixed: every rebuild of a stack added a status listener to each toast's
+  animation controller that was never removed.
+- Fixed: a throwing `onDismissed` callback left that position's queue stuck,
+  and a toast that arrived while others waited for the navigator could jump
+  ahead of them.
+- Fixed: a toast raised before the navigator mounted was never retried if the
+  first frame still had no overlay.
+- Publishing to pub.dev is automated: pushing a `vX.Y.Z` tag on main publishes
+  that version through GitHub Actions, after checking it against the pubspec
+  and the changelog.
+
 ## 1.1.1
 
 - Fixed: a toast raised while an identical one was animating out was dropped

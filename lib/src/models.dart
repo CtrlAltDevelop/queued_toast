@@ -36,6 +36,7 @@ class ToastConfig {
     this.onAction,
     this.dismissOnTap = false,
     this.dismissOnSwipe = false,
+    this.pauseOnHover = true,
   });
 
   final ToastPosition position;
@@ -83,6 +84,12 @@ class ToastConfig {
   /// Whether a horizontal drag dismisses the card.
   final bool dismissOnSwipe;
 
+  /// Whether the dismissal timer stops while a mouse pointer rests on the card.
+  ///
+  /// Only matters for an interactive toast, which is the only kind that
+  /// receives pointers.
+  final bool pauseOnHover;
+
   /// Distance in logical pixels between the card and the top or bottom edge,
   /// on top of [margin] and the safe area. Null means 30% of the screen
   /// height. Ignored by [ToastPosition.center].
@@ -118,10 +125,33 @@ class ToastItem {
   /// Drives the slide and fade. Null while the toast is still queued.
   AnimationController? controller;
 
+  /// The eased view of [controller], created once so it is not rebuilt (and
+  /// its status listener leaked) on every frame the stack rebuilds.
+  CurvedAnimation? animation;
+
   /// Fires when [ToastConfig.duration] elapses. Null for a toast that has no
   /// timed dismissal, or whose timer has already been cancelled.
   Timer? timer;
 
   /// Set once the toast starts animating out, so it is only dismissed once.
   bool isLeaving = false;
+
+  final Completer<void> _closed = Completer<void>();
+
+  /// Completes once the toast is gone, however it went.
+  Future<void> get closed => _closed.future;
+
+  /// Stops the timer, disposes the animation and settles [closed].
+  ///
+  /// Safe to call more than once, and on a toast that never left the queue.
+  void release() {
+    isLeaving = true;
+    timer?.cancel();
+    timer = null;
+    animation?.dispose();
+    animation = null;
+    controller?.dispose();
+    controller = null;
+    if (!_closed.isCompleted) _closed.complete();
+  }
 }

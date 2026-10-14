@@ -42,7 +42,7 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 
 ```yaml
 dependencies:
-  queued_toast: ">=1.1.1 <2.0.0"
+  queued_toast: ">=1.2.0 <2.0.0"
 ```
 
 Requires Flutter 3.44.0 or newer — Dart 3.12.0 or newer.
@@ -105,6 +105,7 @@ Toast.show(
 | `dismissOnSwipe` | `false` | Whether a horizontal drag dismisses the card. |
 | `actionLabel` / `onAction` | `null` | Trailing button and its callback. The button dismisses the toast after running it. |
 | `onDismissed` | `null` | Called once the card has left the screen, however it went. |
+| `pauseOnHover` | `true` | Holds the `duration` timer while a mouse rests on an interactive toast. |
 | `padding` | `EdgeInsets.symmetric(horizontal: 16, vertical: 12)` | Inside the card. |
 | `margin` | `EdgeInsets.all(12)` | Between the card and the screen edge. |
 
@@ -132,6 +133,14 @@ final handle = Toast.show(
 
 await upload();
 handle.dismiss();
+```
+
+`handle.closed` is a `Future` that completes once the toast is gone, however it
+went, so a caller can wait for one:
+
+```dart
+await Toast.show(description: 'Signed out').closed;
+navigator.pushReplacementNamed('/login');
 ```
 
 Toasts can also be tapped, swiped away, or carry an action button:

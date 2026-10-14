@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:queued_toast/queued_toast.dart';
@@ -616,6 +617,129 @@ void main() {
     });
   });
 
+  group('raised mid-build', () {
+    toastTest('a toast raised from initState shows once the frame ends', (
+      tester,
+    ) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      Toast.init(navigatorKey: navigatorKey);
+      await tester.pumpWidget(
+        hostApp(navigatorKey: navigatorKey, body: const _RaisesInInitState()),
+      );
+      await settleIn(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('from initState'), findsOneWidget);
+    });
+  });
+
+  group('closed', () {
+    toastTest('completes when the toast times out', (tester) async {
+      await pumpHost(tester);
+      var closed = false;
+      Toast.show(
+        description: 'timed',
+        duration: const Duration(milliseconds: 500),
+      ).closed.then((_) => closed = true);
+      await settleIn(tester);
+      expect(closed, isFalse);
+
+      await tester.pump(const Duration(milliseconds: 600));
+      await settleOut(tester);
+      expect(closed, isTrue);
+    });
+
+    toastTest('completes for a queued toast that is dropped', (tester) async {
+      await pumpHost(tester, maxVisible: 1);
+      Toast.show(description: 'first', duration: Duration.zero);
+      var closed = false;
+      final queued = Toast.show(description: 'second', duration: Duration.zero);
+      queued.closed.then((_) => closed = true);
+
+      queued.dismiss();
+      await tester.pump();
+
+      expect(closed, isTrue);
+    });
+
+    toastTest('completes on reset', (tester) async {
+      await pumpHost(tester);
+      var closed = false;
+      Toast.show(
+        description: 'torn down',
+        duration: Duration.zero,
+      ).closed.then((_) => closed = true);
+      await settleIn(tester);
+
+      Toast.reset();
+      await tester.pump();
+
+      expect(closed, isTrue);
+    });
+  });
+
+  group('keyboard', () {
+    toastTest('a bottom toast rides above the keyboard', (tester) async {
+      await pumpHost(tester);
+      Toast.show(description: 'low', offset: 0, duration: Duration.zero);
+      await settleIn(tester);
+      final resting = tester.getBottomLeft(find.text('low')).dy;
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+
+      expect(
+        tester.getBottomLeft(find.text('low')).dy,
+        closeTo(resting - 300 / tester.view.devicePixelRatio, 0.01),
+      );
+    });
+  });
+
+  group('hover', () {
+    toastTest('a mouse resting on a toast holds its timer', (tester) async {
+      await pumpHost(tester);
+      Toast.show(
+        description: 'hold me',
+        duration: const Duration(seconds: 1),
+        offset: 0,
+        dismissOnTap: true,
+      );
+      await settleIn(tester);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('hold me')));
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('hold me'), findsOneWidget);
+
+      await mouse.moveTo(const Offset(1, 1));
+      await tester.pump(const Duration(seconds: 2));
+      await settleOut(tester);
+      expect(find.text('hold me'), findsNothing);
+    });
+
+    toastTest('pauseOnHover: false lets the timer run', (tester) async {
+      await pumpHost(tester);
+      Toast.show(
+        description: 'no hold',
+        duration: const Duration(seconds: 1),
+        offset: 0,
+        dismissOnTap: true,
+        pauseOnHover: false,
+      );
+      await settleIn(tester);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('no hold')));
+      await tester.pump(const Duration(seconds: 2));
+      await settleOut(tester);
+
+      expect(find.text('no hold'), findsNothing);
+    });
+  });
+
   group('reduced motion', () {
     toastTest('no slide or fade when the platform disables animations', (
       tester,
@@ -647,4 +771,22 @@ void main() {
       );
     });
   });
+}
+
+class _RaisesInInitState extends StatefulWidget {
+  const _RaisesInInitState();
+
+  @override
+  State<_RaisesInInitState> createState() => _RaisesInInitStateState();
+}
+
+class _RaisesInInitStateState extends State<_RaisesInInitState> {
+  @override
+  void initState() {
+    super.initState();
+    Toast.show(description: 'from initState', duration: Duration.zero);
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
 }

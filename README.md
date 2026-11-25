@@ -4,6 +4,7 @@
 [![pub points](https://img.shields.io/pub/points/queued_toast)](https://pub.dev/packages/queued_toast/score)
 [![CI](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/CtrlAltDevelop/queued_toast/blob/main/LICENSE)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/queued_toast/)
 
 Overlay toasts for Flutter that **queue per screen position**, de-duplicate identical
 messages, stack up to five at a time, and slide/fade in and out — all without a

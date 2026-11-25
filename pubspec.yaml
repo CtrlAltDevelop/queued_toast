@@ -5,6 +5,7 @@ description: >-
 version: 1.2.0
 homepage: https://github.com/CtrlAltDevelop
 repository: https://github.com/CtrlAltDevelop/queued_toast
+documentation: https://ctrlaltdevelop.github.io/queued_toast/
 issue_tracker: https://github.com/CtrlAltDevelop/queued_toast/issues
 
 topics:

@@ -37,6 +37,7 @@ class ToastConfig {
     this.dismissOnTap = false,
     this.dismissOnSwipe = false,
     this.pauseOnHover = true,
+    this.restartOnDuplicate = false,
   });
 
   final ToastPosition position;
@@ -90,6 +91,9 @@ class ToastConfig {
   /// receives pointers.
   final bool pauseOnHover;
 
+  /// Whether showing a duplicate of this toast restarts its dismissal timer.
+  final bool restartOnDuplicate;
+
   /// Distance in logical pixels between the card and the top or bottom edge,
   /// on top of [margin] and the safe area. Null means 30% of the screen
   /// height. Ignored by [ToastPosition.center].
@@ -137,6 +141,9 @@ class ToastItem {
   bool isLeaving = false;
 
   final Completer<void> _closed = Completer<void>();
+
+  /// Whether [release] has already run.
+  bool get isClosed => _closed.isCompleted;
 
   /// Completes once the toast is gone, however it went.
   Future<void> get closed => _closed.future;

@@ -399,6 +399,20 @@ void main() {
       expect(handle.isActive, isFalse);
     });
 
+    toastTest('restartOnDuplicate keeps a repeated toast up', (tester) async {
+      await pumpHost(tester);
+      Toast.show(description: 'again', restartOnDuplicate: true);
+      await settleIn(tester);
+
+      await tester.pump(const Duration(milliseconds: 1500));
+      Toast.show(description: 'again', restartOnDuplicate: true);
+      await tester.pump(const Duration(milliseconds: 1500));
+
+      // 3s in: past the original 2s, but the timer was restarted at 1.5s.
+      expect(find.text('again'), findsOneWidget);
+      expect(Toast.visibleCount(), 1);
+    });
+
     toastTest('dismissing twice is harmless', (tester) async {
       await pumpHost(tester);
       final handle = Toast.show(description: 'sticky', duration: Duration.zero);

@@ -3,7 +3,11 @@
 [![pub package](https://img.shields.io/pub/v/queued_toast.svg)](https://pub.dev/packages/queued_toast)
 [![pub points](https://img.shields.io/pub/points/queued_toast)](https://pub.dev/packages/queued_toast/score)
 [![CI](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/CtrlAltDevelop/queued_toast/blob/main/LICENSE)
+[![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/CtrlAltDevelop/queued_toast/blob/main/LICENSE)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/queued_toast/)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-%E2%89%A53.44-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
+[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/queued_toast)](https://github.com/CtrlAltDevelop/queued_toast/commits)
 
 Overlay toasts for Flutter that **queue per screen position**, de-duplicate identical
 messages, stack up to five at a time, and slide/fade in and out — all without a
@@ -106,6 +110,7 @@ Toast.show(
 | `actionLabel` / `onAction` | `null` | Trailing button and its callback. The button dismisses the toast after running it. |
 | `onDismissed` | `null` | Called once the card has left the screen, however it went. |
 | `pauseOnHover` | `true` | Holds the `duration` timer while a mouse rests on an interactive toast. |
+| `restartOnDuplicate` | `false` | A repeat of a toast already on screen restarts its `duration` timer. |
 | `padding` | `EdgeInsets.symmetric(horizontal: 16, vertical: 12)` | Inside the card. |
 | `margin` | `EdgeInsets.all(12)` | Between the card and the screen edge. |
 
@@ -211,4 +216,4 @@ the package.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+AGPL-3.0-only — see [LICENSE](LICENSE).

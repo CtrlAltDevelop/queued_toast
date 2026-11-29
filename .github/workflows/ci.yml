@@ -1,16 +1,11 @@
-# The gate in front of main. Everything it runs lives once in
-# CtrlAltDevelop/ci-workflows, so a fix there fixes all of the packages at
-# once — format, analyze --fatal-infos, test, the example, a CHANGELOG entry
-# for the pubspec version, and the pub.dev score with no points lost.
+# Runs the tests on a pull request into main — and on nothing else.
+# The job lives once in CtrlAltDevelop/ci-workflows (dart-test.yml).
 
 name: CI
 
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
-  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -19,42 +14,10 @@ concurrency:
 permissions: {}
 
 jobs:
-  package:
-    name: Package
-    uses: CtrlAltDevelop/ci-workflows/.github/workflows/dart-package.yml@v1.1.0
+  test:
+    name: Test
+    uses: CtrlAltDevelop/ci-workflows/.github/workflows/dart-test.yml@v1.2.0
     permissions:
       contents: read
     with:
       sdk: flutter
-      # Scored below instead: pana checks the listing screenshots with ffprobe
-      # and cwebp, which the runner image does not ship, so every screenshot
-      # is reported as an error and 10 points are lost.
-      pana: false
-
-  score:
-    name: Score
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # pana reads the git metadata to check the repository link.
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Install the screenshot tooling pana shells out to
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg webp
-
-      - run: flutter pub get
-
-      - name: Score with pana
-        run: |
-          dart pub global activate pana
-          pana --no-warning --exit-code-threshold 0

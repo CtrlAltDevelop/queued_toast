@@ -146,6 +146,10 @@ class Toast {
   /// description is already visible or pending at this position, this call
   /// shows nothing new and returns the handle of that existing toast.
   ///
+  /// Pass [restartOnDuplicate] to make such a repeat restart the visible
+  /// toast's [duration] timer, so a message that keeps being raised stays up
+  /// instead of timing out mid-burst.
+  ///
   /// Throws if [init] has not been called.
   static ToastHandle show({
     required String description,
@@ -165,6 +169,7 @@ class Toast {
     bool dismissOnTap = false,
     bool dismissOnSwipe = false,
     bool pauseOnHover = true,
+    bool restartOnDuplicate = false,
     double? offset,
     int? maxLines,
     String? title,
@@ -213,6 +218,7 @@ class Toast {
         dismissOnTap: dismissOnTap,
         dismissOnSwipe: dismissOnSwipe,
         pauseOnHover: pauseOnHover,
+        restartOnDuplicate: restartOnDuplicate,
         actionLabel: actionLabel,
         onAction: onAction,
         onTap: onTap,
@@ -249,6 +255,9 @@ class Toast {
 
   final Map<ToastPosition, List<ToastItem>> _activeToasts = {};
 
+  /// Every toast that has not closed yet, so a handle resolves in O(1).
+  final Map<int, ToastItem> _byId = {};
+
   final Map<ToastPosition, OverlayEntry?> _overlayEntries = {};
 
   /// The overlay each entry was inserted into, so a replaced navigator is
@@ -270,11 +279,14 @@ class Toast {
       // A toast on its way out is as good as gone; matching it would swallow
       // the new one and hand back a handle that is about to go inactive.
       if (!existing.isLeaving && existing.config == config) {
+        if (config.restartOnDuplicate) _startTimer(existing);
         return ToastHandle._(existing.id, existing.closed);
       }
     }
 
     final item = ToastItem(id: _nextId++, config: config);
+    _byId[item.id] = item;
+    unawaited(item.closed.whenComplete(() => _byId.remove(item.id)));
     _enqueue(item);
     return ToastHandle._(item.id, item.closed);
   }
@@ -467,29 +479,14 @@ class Toast {
   /// Whether the toast with [id] is still on screen or still queued.
   ///
   /// Prefer [ToastHandle.isActive], which reads better at the call site.
-  bool isActive(int id) {
-    for (final position in ToastPosition.values) {
-      final active = _activeToasts[position];
-      if (active != null && active.any((item) => item.id == id)) return true;
-      final pending = _pendingToasts[position];
-      if (pending != null && pending.any((item) => item.id == id)) return true;
-    }
-    return false;
-  }
+  bool isActive(int id) => !(_byId[id]?.isClosed ?? true);
 
   /// Dismisses the toast with [id], wherever it sits.
   ///
   /// Prefer [ToastHandle.dismiss], which reads better at the call site.
   void dismissById(int id) {
-    for (final position in ToastPosition.values) {
-      final match =
-          _activeToasts[position]?.firstWhereOrNull((item) => item.id == id) ??
-          _pendingToasts[position]?.firstWhereOrNull((item) => item.id == id);
-      if (match != null) {
-        _dismiss(match);
-        return;
-      }
-    }
+    final match = _byId[id];
+    if (match != null && !match.isClosed) _dismiss(match);
   }
 
   Iterable<ToastPosition> _positions(ToastPosition? position) =>
@@ -498,9 +495,9 @@ class Toast {
   int _countIn(
     Map<ToastPosition, Iterable<ToastItem>> source,
     ToastPosition? position,
-  ) => _positions(
-    position,
-  ).fold(0, (sum, each) => sum + (source[each]?.length ?? 0));
+  ) =>
+      _positions(position)
+          .fold(0, (sum, each) => sum + (source[each]?.length ?? 0));
 
   Widget _buildOverlay(BuildContext context, ToastPosition position) {
     final effectiveAlignment = switch (position) {
@@ -542,7 +539,17 @@ class Toast {
             },
             children: [
               for (final item in items)
-                _buildAnimatedToast(context, position, item, reduceMotion),
+                // Keyed and isolated, so a stack change rebuilds and repaints
+                // only the toast that changed.
+                RepaintBoundary(
+                  key: ValueKey<int>(item.id),
+                  child: _buildAnimatedToast(
+                    context,
+                    position,
+                    item,
+                    reduceMotion,
+                  ),
+                ),
             ],
           ),
         ),
@@ -741,14 +748,5 @@ class Toast {
         ),
       ),
     );
-  }
-}
-
-extension _FirstWhereOrNull<T> on Iterable<T> {
-  T? firstWhereOrNull(bool Function(T element) test) {
-    for (final element in this) {
-      if (test(element)) return element;
-    }
-    return null;
   }
 }

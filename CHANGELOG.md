@@ -1,3 +1,14 @@
+## 1.3.0
+
+- `restartOnDuplicate` on `Toast.show`: raising a message that is already on
+  screen restarts its `duration` timer, so a repeated message stays up through
+  a burst instead of timing out underneath it.
+- Faster: `ToastHandle.isActive` and `dismiss` resolve in constant time rather
+  than scanning every queue, and each toast in a stack is keyed and isolated in
+  a `RepaintBoundary`, so a change to the stack rebuilds and repaints only the
+  toast that changed.
+- License changed from MIT to AGPL-3.0-only.
+
 ## 1.2.0
 
 - `ToastHandle.closed`, a `Future` that completes once the toast is gone —

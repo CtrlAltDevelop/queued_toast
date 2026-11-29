@@ -1,3 +1,7 @@
+## 1.3.1
+
+- README: a visible link to the live demo under the introduction.
+
 ## 1.3.0
 
 - `restartOnDuplicate` on `Toast.show`: raising a message that is already on

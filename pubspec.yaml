@@ -2,7 +2,7 @@ name: queued_toast
 description: >-
   Overlay toasts for Flutter that queue per screen position, de-duplicate
   identical messages, stack up to five at a time and fade in and out.
-version: 1.3.0
+version: 1.3.1
 homepage: https://github.com/CtrlAltDevelop
 repository: https://github.com/CtrlAltDevelop/queued_toast
 documentation: https://ctrlaltdevelop.github.io/queued_toast/

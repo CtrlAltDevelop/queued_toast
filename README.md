@@ -14,6 +14,10 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 `BuildContext` at the call site.
 
 <p align="center">
+  <a href="https://ctrlaltdevelop.github.io/queued_toast/"><strong>▶ Try the live demo</strong></a>
+</p>
+
+<p align="center">
   <img src="screenshots/queue.gif" alt="Seven toasts raised at once: five stack up, two wait in the queue" width="300">
 </p>
 

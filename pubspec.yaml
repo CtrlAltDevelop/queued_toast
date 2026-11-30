@@ -34,8 +34,8 @@ screenshots:
     path: screenshots/dark.png
 
 environment:
-  sdk: ^3.12.0
-  flutter: ">=3.44.0"
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
 
 # Flutter's Material library now ships as its own package; the widgets and
 # icons come from it rather than from `package:flutter/material.dart`.

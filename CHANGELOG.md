@@ -1,3 +1,7 @@
+## 1.3.2
+
+- Licensed under BSD-3-Clause. Requires a newer Dart SDK and Flutter; dependencies upgraded. No change to the public API.
+
 ## 1.3.1
 
 - README: a visible link to the live demo under the introduction.

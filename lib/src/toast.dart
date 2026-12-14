@@ -37,6 +37,27 @@ class ToastHandle {
   /// Whether the toast is still on screen or still waiting in its queue.
   bool get isActive => Toast.instance.isActive(id);
 
+  /// Changes what a live toast says or looks like, in place.
+  ///
+  /// Only the given arguments change. Passing [duration] restarts the
+  /// dismissal timer with it, which is how a toast that stayed up while work
+  /// ran gets a normal lifetime once the work is done. A no-op once the toast
+  /// is gone.
+  void update({
+    String? title,
+    String? description,
+    ToastStyle? style,
+    Widget? icon,
+    Duration? duration,
+  }) => Toast.instance.updateById(
+    id,
+    title: title,
+    description: description,
+    style: style,
+    icon: icon,
+    duration: duration,
+  );
+
   /// Animates the toast out, whether it is on screen or still queued.
   ///
   /// A no-op once the toast is gone, so it is safe to call more than once.
@@ -563,6 +584,30 @@ class Toast {
   void dismissById(int id) {
     final match = _byId[id];
     if (match != null && !match.isClosed) _dismiss(match);
+  }
+
+  /// Updates the toast with [id], wherever it sits.
+  ///
+  /// Prefer [ToastHandle.update], which reads better at the call site.
+  void updateById(
+    int id, {
+    String? title,
+    String? description,
+    ToastStyle? style,
+    Widget? icon,
+    Duration? duration,
+  }) {
+    final match = _byId[id];
+    if (match == null || match.isClosed || match.isLeaving) return;
+    match.config = match.config.copyWith(
+      title: title,
+      description: description,
+      style: style,
+      icon: icon,
+      duration: duration,
+    );
+    if (duration != null) _startTimer(match);
+    _overlayEntries[match.config.position]?.markNeedsBuild();
   }
 
   Iterable<ToastPosition> _positions(ToastPosition? position) =>

@@ -116,6 +116,45 @@ class ToastConfig {
   /// height. Ignored by [ToastPosition.center].
   final double? offset;
 
+  /// A copy with the given fields replaced; everything else is kept.
+  ToastConfig copyWith({
+    String? title,
+    String? description,
+    ToastStyle? style,
+    Widget? icon,
+    Duration? duration,
+  }) => ToastConfig(
+    position: position,
+    title: title ?? this.title,
+    description: description ?? this.description,
+    icon: icon ?? this.icon,
+    style: style ?? this.style,
+    duration: duration ?? this.duration,
+    animationDuration: animationDuration,
+    iconSize: iconSize,
+    borderRadius: borderRadius,
+    elevation: elevation,
+    padding: padding,
+    margin: margin,
+    maxWidth: maxWidth,
+    offset: offset,
+    bgColor: bgColor,
+    textColor: textColor,
+    maxLines: maxLines,
+    onTap: onTap,
+    onDismissed: onDismissed,
+    actionLabel: actionLabel,
+    onAction: onAction,
+    dismissOnTap: dismissOnTap,
+    dismissOnSwipe: dismissOnSwipe,
+    pauseOnHover: pauseOnHover,
+    pauseOnTouch: pauseOnTouch,
+    restartOnDuplicate: restartOnDuplicate,
+    showRepeatCount: showRepeatCount,
+    priority: priority,
+    swipeDirection: swipeDirection,
+  );
+
   /// Whether the card reacts to pointers at all.
   ///
   /// Toasts that do not are wrapped in an `IgnorePointer`, so they never steal
@@ -141,7 +180,8 @@ class ToastItem {
   /// Identifies this toast for the lifetime of the queue it sits in.
   final int id;
 
-  final ToastConfig config;
+  /// Replaced by [ToastHandle.update].
+  ToastConfig config;
 
   /// Drives the slide and fade. Null while the toast is still queued.
   AnimationController? controller;

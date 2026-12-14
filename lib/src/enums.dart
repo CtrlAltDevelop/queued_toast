@@ -32,3 +32,22 @@ enum ToastStyle {
   /// Grey background and no icon.
   minimal,
 }
+
+/// How urgently a toast should leave the queue.
+///
+/// Only decides the order of toasts that are *waiting* for a slot: a higher
+/// priority one is promoted first, and equal priorities stay first come first
+/// served. A toast already on screen is never bumped.
+enum ToastPriority {
+  /// Waits behind everything else.
+  low,
+
+  /// The default.
+  normal,
+
+  /// Jumps ahead of normal and low toasts.
+  high,
+
+  /// Jumps ahead of everything.
+  urgent,
+}

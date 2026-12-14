@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:ui';
 
 import 'package:flutter/scheduler.dart';
@@ -30,6 +29,10 @@ class ToastHandle {
   ///
   /// Lets a caller wait for a toast: `await Toast.show(...).closed`.
   final Future<void> closed;
+
+  /// How many times this message was raised while the toast was alive; 1 when
+  /// it was never repeated.
+  int get repeatCount => Toast.instance._byId[id]?.repeatCount ?? 1;
 
   /// Whether the toast is still on screen or still waiting in its queue.
   bool get isActive => Toast.instance.isActive(id);
@@ -90,6 +93,14 @@ class Toast {
 
   /// How many toasts one position shows at once before the rest queue.
   static int maxVisible = defaultMaxVisible;
+
+  /// The [maxQueued] used unless set otherwise.
+  static const int defaultMaxQueued = 100;
+
+  /// How many toasts one position keeps waiting. When a new toast overflows
+  /// this, the lowest priority (then newest) waiting one is dropped, running
+  /// its `onDismissed`. Keeps a runaway producer from growing memory forever.
+  static int maxQueued = defaultMaxQueued;
 
   /// Wires up the toast overlay. Call once, before [show].
   ///
@@ -169,7 +180,11 @@ class Toast {
     bool dismissOnTap = false,
     bool dismissOnSwipe = false,
     bool pauseOnHover = true,
+    bool pauseOnTouch = true,
     bool restartOnDuplicate = false,
+    bool showRepeatCount = false,
+    ToastPriority priority = ToastPriority.normal,
+    DismissDirection swipeDirection = DismissDirection.horizontal,
     double? offset,
     int? maxLines,
     String? title,
@@ -218,7 +233,11 @@ class Toast {
         dismissOnTap: dismissOnTap,
         dismissOnSwipe: dismissOnSwipe,
         pauseOnHover: pauseOnHover,
+        pauseOnTouch: pauseOnTouch,
         restartOnDuplicate: restartOnDuplicate,
+        showRepeatCount: showRepeatCount,
+        priority: priority,
+        swipeDirection: swipeDirection,
         actionLabel: actionLabel,
         onAction: onAction,
         onTap: onTap,
@@ -226,6 +245,33 @@ class Toast {
       ),
     );
   }
+
+  /// Shows a toast with an undo button that stays for five seconds.
+  ///
+  /// [onUndo] runs only when the button is pressed, never on timeout. Other
+  /// options of [show] can be tuned through the parameters here.
+  static ToastHandle undo({
+    required String description,
+    required VoidCallback onUndo,
+    String undoLabel = 'Undo',
+    Duration duration = const Duration(seconds: 5),
+    ToastPosition position = .bottom,
+    ToastStyle style = .minimal,
+    double? offset,
+    String? title,
+    VoidCallback? onDismissed,
+  }) => show(
+    description: description,
+    title: title,
+    actionLabel: undoLabel,
+    onAction: onUndo,
+    duration: duration,
+    position: position,
+    style: style,
+    offset: offset,
+    dismissOnSwipe: true,
+    onDismissed: onDismissed,
+  );
 
   /// Animates out every toast, and drops everything still queued.
   ///
@@ -251,7 +297,7 @@ class Toast {
 
   static const _ticker = _ToastTickerProvider();
 
-  final Map<ToastPosition, Queue<ToastItem>> _pendingToasts = {};
+  final Map<ToastPosition, List<ToastItem>> _pendingToasts = {};
 
   final Map<ToastPosition, List<ToastItem>> _activeToasts = {};
 
@@ -273,13 +319,17 @@ class Toast {
   ToastHandle _show(ToastConfig config) {
     final position = config.position;
     final active = _activeToasts.putIfAbsent(position, () => <ToastItem>[]);
-    final pending = _pendingToasts.putIfAbsent(position, Queue<ToastItem>.new);
+    final pending = _pendingToasts.putIfAbsent(position, () => <ToastItem>[]);
 
     for (final existing in active.followedBy(pending)) {
       // A toast on its way out is as good as gone; matching it would swallow
       // the new one and hand back a handle that is about to go inactive.
       if (!existing.isLeaving && existing.config == config) {
+        existing.repeatCount++;
         if (config.restartOnDuplicate) _startTimer(existing);
+        if (existing.config.showRepeatCount) {
+          _overlayEntries[position]?.markNeedsBuild();
+        }
         return ToastHandle._(existing.id, existing.closed);
       }
     }
@@ -294,8 +344,20 @@ class Toast {
   /// Queues [item], then lets [_promote] put it on screen if there is room.
   void _enqueue(ToastItem item) {
     final position = item.config.position;
-    _pendingToasts[position]!.add(item);
+    final pending = _pendingToasts[position]!;
+    // After the last item of equal or higher priority, so ties stay FIFO.
+    final at = pending.lastIndexWhere(
+      (each) => each.config.priority.index >= item.config.priority.index,
+    );
+    pending.insert(at + 1, item);
     _promote(position);
+    // Promotion may have taken room; whatever still overflows is dropped from
+    // the back, which is the lowest priority and newest.
+    while (pending.length > maxQueued) {
+      final dropped = pending.removeLast();
+      dropped.release();
+      dropped.config.onDismissed?.call();
+    }
     _drainLater(position);
   }
 
@@ -334,10 +396,24 @@ class Toast {
     item.timer?.cancel();
     item.timer = null;
     if (item.config.duration > Duration.zero &&
+        item.holds == 0 &&
         item.controller != null &&
         !item.isLeaving) {
       item.timer = Timer(item.config.duration, () => _dismiss(item));
     }
+  }
+
+  /// A pointer started holding [item]; its timer stays stopped until every
+  /// holder has let go.
+  void _hold(ToastItem item) {
+    item.holds++;
+    item.timer?.cancel();
+    item.timer = null;
+  }
+
+  void _release(ToastItem item) {
+    if (item.holds > 0) item.holds--;
+    _startTimer(item);
   }
 
   /// Moves queued toasts onto the screen while [position] has free slots.
@@ -354,7 +430,7 @@ class Toast {
 
     while (pending.isNotEmpty && active.length < maxVisible) {
       if (!_addToast(pending.first)) return;
-      pending.removeFirst();
+      pending.removeAt(0);
     }
   }
 
@@ -495,9 +571,9 @@ class Toast {
   int _countIn(
     Map<ToastPosition, Iterable<ToastItem>> source,
     ToastPosition? position,
-  ) =>
-      _positions(position)
-          .fold(0, (sum, each) => sum + (source[each]?.length ?? 0));
+  ) => _positions(
+    position,
+  ).fold(0, (sum, each) => sum + (source[each]?.length ?? 0));
 
   Widget _buildOverlay(BuildContext context, ToastPosition position) {
     final effectiveAlignment = switch (position) {
@@ -569,7 +645,7 @@ class Toast {
     if (config.dismissOnSwipe) {
       child = Dismissible(
         key: ValueKey<int>(item.id),
-        direction: DismissDirection.horizontal,
+        direction: config.swipeDirection,
         onDismissed: (_) => _removeToast(item),
         child: child,
       );
@@ -674,6 +750,16 @@ class Toast {
           effectiveIcon,
           if (hasIcon) const SizedBox(width: 12.0),
           Flexible(child: announced),
+          if (config.showRepeatCount && item.repeatCount > 1)
+            Padding(
+              padding: const EdgeInsets.only(left: 8.0),
+              child: Text(
+                '×${item.repeatCount}',
+                style: theme
+                    .getTitleStyle(effectiveTextColor)
+                    .copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
           if (config.actionLabel != null)
             Padding(
               padding: const EdgeInsets.only(left: 8.0),
@@ -726,11 +812,25 @@ class Toast {
         config.pauseOnHover &&
         config.duration > Duration.zero) {
       card = MouseRegion(
-        onEnter: (_) {
-          item.timer?.cancel();
-          item.timer = null;
+        onEnter: (_) => _hold(item),
+        onExit: (_) => _release(item),
+        child: card,
+      );
+    }
+
+    if (config.isInteractive &&
+        config.pauseOnTouch &&
+        config.duration > Duration.zero) {
+      card = Listener(
+        onPointerDown: (e) {
+          if (e.kind != PointerDeviceKind.mouse) _hold(item);
         },
-        onExit: (_) => _startTimer(item),
+        onPointerUp: (e) {
+          if (e.kind != PointerDeviceKind.mouse) _release(item);
+        },
+        onPointerCancel: (e) {
+          if (e.kind != PointerDeviceKind.mouse) _release(item);
+        },
         child: card,
       );
     }

@@ -37,7 +37,11 @@ class ToastConfig {
     this.dismissOnTap = false,
     this.dismissOnSwipe = false,
     this.pauseOnHover = true,
+    this.pauseOnTouch = true,
     this.restartOnDuplicate = false,
+    this.showRepeatCount = false,
+    this.priority = ToastPriority.normal,
+    this.swipeDirection = DismissDirection.horizontal,
   });
 
   final ToastPosition position;
@@ -91,6 +95,19 @@ class ToastConfig {
   /// receives pointers.
   final bool pauseOnHover;
 
+  /// Whether the dismissal timer stops while a finger or stylus is down on the
+  /// card. Same scope as [pauseOnHover].
+  final bool pauseOnTouch;
+
+  /// Whether a badge counts how many times this message was raised.
+  final bool showRepeatCount;
+
+  /// Order in the queue while waiting for a slot.
+  final ToastPriority priority;
+
+  /// Which drags dismiss the card when [dismissOnSwipe] is on.
+  final DismissDirection swipeDirection;
+
   /// Whether showing a duplicate of this toast restarts its dismissal timer.
   final bool restartOnDuplicate;
 
@@ -132,6 +149,12 @@ class ToastItem {
   /// The eased view of [controller], created once so it is not rebuilt (and
   /// its status listener leaked) on every frame the stack rebuilds.
   CurvedAnimation? animation;
+
+  /// How many times this message was raised while it was on screen or queued.
+  int repeatCount = 1;
+
+  /// Pointers (mouse, fingers) currently holding the timer. It runs at zero.
+  int holds = 0;
 
   /// Fires when [ToastConfig.duration] elapses. Null for a toast that has no
   /// timed dismissal, or whose timer has already been cancelled.

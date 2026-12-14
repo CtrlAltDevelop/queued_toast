@@ -1,7 +1,3 @@
-## 1.5.0
-
-- Audited every timer, animation controller and ticker for leaks (dismiss, dismissAll, reset, update, hover pause, dedupe); none found, now covered by regression tests.
-
 ## 1.4.0
 
 - `priority` (`ToastPriority`): a higher priority toast waiting for a slot is promoted before lower ones; equal priorities stay first come first served.
@@ -10,6 +6,12 @@
 - `Toast.undo`: a toast with an Undo button; the callback runs only on press, never on timeout.
 - `pauseOnTouch` (on by default): a finger or stylus held on an interactive toast holds its timer, alongside the existing hover pause.
 - Faster and bounded: `Toast.maxQueued` (default 100) caps each waiting queue, dropping the lowest priority newest toast; hover and touch now share one hold counter, so a timer is only (re)started once every pointer has let go.
+- `ToastHandle.update`: change a live toast in place.
+- `Toast.promise`: follow a future with one loading, success or error toast.
+- `builder`: draw a toast's content yourself.
+- `onShow`: hook for haptics or sound when a toast appears.
+- `semanticLabel`: set what a screen reader announces.
+- Audited every timer, animation controller and ticker for leaks (dismiss, dismissAll, reset, update, hover pause, dedupe); none found, now covered by regression tests.
 
 ## 1.3.2
 

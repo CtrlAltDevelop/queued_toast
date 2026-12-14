@@ -123,11 +123,12 @@ class ToastConfig {
     ToastStyle? style,
     Widget? icon,
     Duration? duration,
+    bool clearIcon = false,
   }) => ToastConfig(
     position: position,
     title: title ?? this.title,
     description: description ?? this.description,
-    icon: icon ?? this.icon,
+    icon: clearIcon ? null : icon ?? this.icon,
     style: style ?? this.style,
     duration: duration ?? this.duration,
     animationDuration: animationDuration,

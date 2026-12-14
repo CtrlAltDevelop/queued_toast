@@ -294,6 +294,54 @@ class Toast {
     onDismissed: onDismissed,
   );
 
+  /// Follows [future] with one toast: [loading] stays up while it runs, then
+  /// the same toast turns into the [success] or [error] message and leaves
+  /// after [resultDuration].
+  ///
+  /// Returns [future]'s value, or rethrows its error, so it can wrap an
+  /// `await` in place. If the loading toast was dismissed meanwhile, the
+  /// result is not shown.
+  static Future<T> promise<T>(
+    Future<T> future, {
+    required String loading,
+    required String Function(T value) success,
+    required String Function(Object error) error,
+    ToastPosition position = .bottom,
+    Duration resultDuration = const Duration(seconds: 2),
+    double? offset,
+  }) async {
+    final handle = show(
+      description: loading,
+      duration: Duration.zero,
+      position: position,
+      offset: offset,
+      icon: const SizedBox.square(
+        dimension: 18,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      ),
+    );
+    try {
+      final value = await future;
+      instance.updateById(
+        handle.id,
+        description: success(value),
+        style: ToastStyle.success,
+        duration: resultDuration,
+        clearIcon: true,
+      );
+      return value;
+    } catch (e) {
+      instance.updateById(
+        handle.id,
+        description: error(e),
+        style: ToastStyle.error,
+        duration: resultDuration,
+        clearIcon: true,
+      );
+      rethrow;
+    }
+  }
+
   /// Animates out every toast, and drops everything still queued.
   ///
   /// Pass [position] to clear one stack and leave the others alone.
@@ -596,6 +644,7 @@ class Toast {
     ToastStyle? style,
     Widget? icon,
     Duration? duration,
+    bool clearIcon = false,
   }) {
     final match = _byId[id];
     if (match == null || match.isClosed || match.isLeaving) return;
@@ -605,6 +654,7 @@ class Toast {
       style: style,
       icon: icon,
       duration: duration,
+      clearIcon: clearIcon,
     );
     if (duration != null) _startTimer(match);
     _overlayEntries[match.config.position]?.markNeedsBuild();

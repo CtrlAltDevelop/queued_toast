@@ -122,6 +122,7 @@ Toast.show(
 | `showRepeatCount` | `false` | Shows `×N` when the same message is raised again. |
 | `swipeDirection` | `DismissDirection.horizontal` | Which drags dismiss when `dismissOnSwipe` is on. |
 | `restartOnDuplicate` | `false` | A repeat of a toast already on screen restarts its `duration` timer. |
+| `semanticLabel` | `null` | What a screen reader announces instead of the title and description. |
 | `padding` | `EdgeInsets.symmetric(horizontal: 16, vertical: 12)` | Inside the card. |
 | `margin` | `EdgeInsets.all(12)` | Between the card and the screen edge. |
 

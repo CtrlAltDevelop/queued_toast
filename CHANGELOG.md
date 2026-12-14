@@ -1,4 +1,4 @@
-## Unreleased
+## 1.5.0
 
 - Audited every timer, animation controller and ticker for leaks (dismiss, dismissAll, reset, update, hover pause, dedupe); none found, now covered by regression tests.
 

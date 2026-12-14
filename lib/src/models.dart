@@ -33,6 +33,7 @@ class ToastConfig {
     this.onTap,
     this.onDismissed,
     this.builder,
+    this.onShow,
     this.actionLabel,
     this.onAction,
     this.dismissOnTap = false,
@@ -81,6 +82,10 @@ class ToastConfig {
   /// Builds the card's content in place of the default icon and text. Null
   /// keeps the default card.
   final Widget Function(BuildContext context, ToastHandle handle)? builder;
+
+  /// Called once the card is on screen, after the frame that first draws it.
+  /// A natural place for haptic feedback or a sound.
+  final VoidCallback? onShow;
 
   /// Label of the trailing action button. Null hides the button.
   final String? actionLabel;
@@ -150,6 +155,7 @@ class ToastConfig {
     onTap: onTap,
     onDismissed: onDismissed,
     builder: builder,
+    onShow: onShow,
     actionLabel: actionLabel,
     onAction: onAction,
     dismissOnTap: dismissOnTap,

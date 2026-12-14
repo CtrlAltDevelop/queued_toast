@@ -174,6 +174,12 @@ class Toast {
   /// While a mouse rests on an interactive toast its [duration] timer is held,
   /// so a button can be reached; [pauseOnHover] turns that off.
   ///
+  /// [onShow] runs once the toast is on screen, after the frame that first
+  /// draws it, so it is the place for haptics or a sound:
+  /// `onShow: HapticFeedback.lightImpact`. A toast that waits in the queue
+  /// fires it only when it gets its slot, and a toast that is dismissed
+  /// before that frame never fires it.
+  ///
   /// Pass [builder] to draw the card's content yourself. It replaces the icon,
   /// title and description (still used for de-duplication) and the default
   /// background, but not the shadow, sizing, animation, timer or queueing. The
@@ -222,6 +228,7 @@ class Toast {
     VoidCallback? onAction,
     VoidCallback? onTap,
     VoidCallback? onDismissed,
+    VoidCallback? onShow,
     Widget Function(BuildContext context, ToastHandle handle)? builder,
   }) {
     if (navigatorKey == null) {
@@ -271,6 +278,7 @@ class Toast {
         onTap: onTap,
         onDismissed: onDismissed,
         builder: builder,
+        onShow: onShow,
       ),
     );
   }
@@ -465,6 +473,12 @@ class Toast {
     entry.markNeedsBuild();
 
     _startTimer(item);
+    final onShow = item.config.onShow;
+    if (onShow != null) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!item.isClosed && !item.isLeaving) onShow();
+      });
+    }
     return true;
   }
 

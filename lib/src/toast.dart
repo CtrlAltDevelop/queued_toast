@@ -174,6 +174,12 @@ class Toast {
   /// While a mouse rests on an interactive toast its [duration] timer is held,
   /// so a button can be reached; [pauseOnHover] turns that off.
   ///
+  /// Pass [builder] to draw the card's content yourself. It replaces the icon,
+  /// title and description (still used for de-duplication) and the default
+  /// background, but not the shadow, sizing, animation, timer or queueing. The
+  /// toast counts as interactive, so the content can hold buttons; call
+  /// `handle.dismiss()` from them to close it.
+  ///
   /// Identical toasts are de-duplicated: if one with the same title and
   /// description is already visible or pending at this position, this call
   /// shows nothing new and returns the handle of that existing toast.
@@ -216,6 +222,7 @@ class Toast {
     VoidCallback? onAction,
     VoidCallback? onTap,
     VoidCallback? onDismissed,
+    Widget Function(BuildContext context, ToastHandle handle)? builder,
   }) {
     if (navigatorKey == null) {
       throw Exception(
@@ -263,6 +270,7 @@ class Toast {
         onAction: onAction,
         onTap: onTap,
         onDismissed: onDismissed,
+        builder: builder,
       ),
     );
   }
@@ -825,62 +833,69 @@ class Toast {
       child: ExcludeSemantics(child: content),
     );
 
-    Widget card = Container(
-      padding: config.padding,
-      decoration: BoxDecoration(
-        // Slightly translucent, so the blur behind the card actually shows.
-        color: effectiveBgColor.withValues(alpha: theme.backgroundOpacity),
-        borderRadius: BorderRadius.circular(config.borderRadius),
-        border: theme.borderWidth > 0
-            ? Border.all(
-                color: theme.getBorderColor(brightness),
-                width: theme.borderWidth,
-              )
-            : null,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          effectiveIcon,
-          if (hasIcon) const SizedBox(width: 12.0),
-          Flexible(child: announced),
-          if (config.showRepeatCount && item.repeatCount > 1)
-            Padding(
-              padding: const EdgeInsets.only(left: 8.0),
-              child: Text(
-                '×${item.repeatCount}',
-                style: theme
-                    .getTitleStyle(effectiveTextColor)
-                    .copyWith(fontWeight: FontWeight.w700),
+    final builder = config.builder;
+    Widget card = builder != null
+        ? Builder(
+            builder: (ctx) => builder(ctx, ToastHandle._(item.id, item.closed)),
+          )
+        : Container(
+            padding: config.padding,
+            decoration: BoxDecoration(
+              // Slightly translucent, so the blur behind the card actually shows.
+              color: effectiveBgColor.withValues(
+                alpha: theme.backgroundOpacity,
               ),
+              borderRadius: BorderRadius.circular(config.borderRadius),
+              border: theme.borderWidth > 0
+                  ? Border.all(
+                      color: theme.getBorderColor(brightness),
+                      width: theme.borderWidth,
+                    )
+                  : null,
             ),
-          if (config.actionLabel != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 8.0),
-              child: TextButton(
-                onPressed: () {
-                  config.onAction?.call();
-                  _dismiss(item);
-                },
-                style: TextButton.styleFrom(
-                  foregroundColor: effectiveTextColor,
-                  minimumSize: Size.zero,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8.0,
-                    vertical: 4.0,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                effectiveIcon,
+                if (hasIcon) const SizedBox(width: 12.0),
+                Flexible(child: announced),
+                if (config.showRepeatCount && item.repeatCount > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8.0),
+                    child: Text(
+                      '×${item.repeatCount}',
+                      style: theme
+                          .getTitleStyle(effectiveTextColor)
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
                   ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: theme
-                      .getTitleStyle(effectiveTextColor)
-                      .copyWith(fontWeight: FontWeight.w700),
-                ),
-                child: Text(config.actionLabel!),
-              ),
+                if (config.actionLabel != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8.0),
+                    child: TextButton(
+                      onPressed: () {
+                        config.onAction?.call();
+                        _dismiss(item);
+                      },
+                      style: TextButton.styleFrom(
+                        foregroundColor: effectiveTextColor,
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8.0,
+                          vertical: 4.0,
+                        ),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: theme
+                            .getTitleStyle(effectiveTextColor)
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      child: Text(config.actionLabel!),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
-    );
+          );
 
     if (theme.blurSigma > 0) {
       card = BackdropFilter(

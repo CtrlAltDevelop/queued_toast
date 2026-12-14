@@ -32,6 +32,7 @@ class ToastConfig {
     this.maxLines,
     this.onTap,
     this.onDismissed,
+    this.builder,
     this.actionLabel,
     this.onAction,
     this.dismissOnTap = false,
@@ -76,6 +77,10 @@ class ToastConfig {
 
   /// Called once the card has left the screen, however it was dismissed.
   final VoidCallback? onDismissed;
+
+  /// Builds the card's content in place of the default icon and text. Null
+  /// keeps the default card.
+  final Widget Function(BuildContext context, ToastHandle handle)? builder;
 
   /// Label of the trailing action button. Null hides the button.
   final String? actionLabel;
@@ -144,6 +149,7 @@ class ToastConfig {
     maxLines: maxLines,
     onTap: onTap,
     onDismissed: onDismissed,
+    builder: builder,
     actionLabel: actionLabel,
     onAction: onAction,
     dismissOnTap: dismissOnTap,
@@ -161,7 +167,11 @@ class ToastConfig {
   /// Toasts that do not are wrapped in an `IgnorePointer`, so they never steal
   /// a tap from the screen underneath.
   bool get isInteractive =>
-      onTap != null || dismissOnTap || dismissOnSwipe || onAction != null;
+      onTap != null ||
+      dismissOnTap ||
+      dismissOnSwipe ||
+      onAction != null ||
+      builder != null;
 
   @override
   bool operator ==(Object other) =>

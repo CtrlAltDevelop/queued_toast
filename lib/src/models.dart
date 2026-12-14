@@ -32,12 +32,19 @@ class ToastConfig {
     this.maxLines,
     this.onTap,
     this.onDismissed,
+    this.builder,
+    this.onShow,
+    this.semanticLabel,
     this.actionLabel,
     this.onAction,
     this.dismissOnTap = false,
     this.dismissOnSwipe = false,
     this.pauseOnHover = true,
+    this.pauseOnTouch = true,
     this.restartOnDuplicate = false,
+    this.showRepeatCount = false,
+    this.priority = ToastPriority.normal,
+    this.swipeDirection = DismissDirection.horizontal,
   });
 
   final ToastPosition position;
@@ -73,6 +80,17 @@ class ToastConfig {
   /// Called once the card has left the screen, however it was dismissed.
   final VoidCallback? onDismissed;
 
+  /// Builds the card's content in place of the default icon and text. Null
+  /// keeps the default card.
+  final Widget Function(BuildContext context, ToastHandle handle)? builder;
+
+  /// Called once the card is on screen, after the frame that first draws it.
+  /// A natural place for haptic feedback or a sound.
+  final VoidCallback? onShow;
+
+  /// What a screen reader announces instead of the title and description.
+  final String? semanticLabel;
+
   /// Label of the trailing action button. Null hides the button.
   final String? actionLabel;
 
@@ -91,6 +109,19 @@ class ToastConfig {
   /// receives pointers.
   final bool pauseOnHover;
 
+  /// Whether the dismissal timer stops while a finger or stylus is down on the
+  /// card. Same scope as [pauseOnHover].
+  final bool pauseOnTouch;
+
+  /// Whether a badge counts how many times this message was raised.
+  final bool showRepeatCount;
+
+  /// Order in the queue while waiting for a slot.
+  final ToastPriority priority;
+
+  /// Which drags dismiss the card when [dismissOnSwipe] is on.
+  final DismissDirection swipeDirection;
+
   /// Whether showing a duplicate of this toast restarts its dismissal timer.
   final bool restartOnDuplicate;
 
@@ -99,12 +130,59 @@ class ToastConfig {
   /// height. Ignored by [ToastPosition.center].
   final double? offset;
 
+  /// A copy with the given fields replaced; everything else is kept.
+  ToastConfig copyWith({
+    String? title,
+    String? description,
+    ToastStyle? style,
+    Widget? icon,
+    Duration? duration,
+    bool clearIcon = false,
+  }) => ToastConfig(
+    position: position,
+    title: title ?? this.title,
+    description: description ?? this.description,
+    icon: clearIcon ? null : icon ?? this.icon,
+    style: style ?? this.style,
+    duration: duration ?? this.duration,
+    animationDuration: animationDuration,
+    iconSize: iconSize,
+    borderRadius: borderRadius,
+    elevation: elevation,
+    padding: padding,
+    margin: margin,
+    maxWidth: maxWidth,
+    offset: offset,
+    bgColor: bgColor,
+    textColor: textColor,
+    maxLines: maxLines,
+    onTap: onTap,
+    onDismissed: onDismissed,
+    builder: builder,
+    onShow: onShow,
+    semanticLabel: semanticLabel,
+    actionLabel: actionLabel,
+    onAction: onAction,
+    dismissOnTap: dismissOnTap,
+    dismissOnSwipe: dismissOnSwipe,
+    pauseOnHover: pauseOnHover,
+    pauseOnTouch: pauseOnTouch,
+    restartOnDuplicate: restartOnDuplicate,
+    showRepeatCount: showRepeatCount,
+    priority: priority,
+    swipeDirection: swipeDirection,
+  );
+
   /// Whether the card reacts to pointers at all.
   ///
   /// Toasts that do not are wrapped in an `IgnorePointer`, so they never steal
   /// a tap from the screen underneath.
   bool get isInteractive =>
-      onTap != null || dismissOnTap || dismissOnSwipe || onAction != null;
+      onTap != null ||
+      dismissOnTap ||
+      dismissOnSwipe ||
+      onAction != null ||
+      builder != null;
 
   @override
   bool operator ==(Object other) =>
@@ -124,7 +202,8 @@ class ToastItem {
   /// Identifies this toast for the lifetime of the queue it sits in.
   final int id;
 
-  final ToastConfig config;
+  /// Replaced by [ToastHandle.update].
+  ToastConfig config;
 
   /// Drives the slide and fade. Null while the toast is still queued.
   AnimationController? controller;
@@ -132,6 +211,12 @@ class ToastItem {
   /// The eased view of [controller], created once so it is not rebuilt (and
   /// its status listener leaked) on every frame the stack rebuilds.
   CurvedAnimation? animation;
+
+  /// How many times this message was raised while it was on screen or queued.
+  int repeatCount = 1;
+
+  /// Pointers (mouse, fingers) currently holding the timer. It runs at zero.
+  int holds = 0;
 
   /// Fires when [ToastConfig.duration] elapses. Null for a toast that has no
   /// timed dismissal, or whose timer has already been cancelled.

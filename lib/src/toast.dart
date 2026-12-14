@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:ui';
 
 import 'package:flutter/scheduler.dart';
@@ -31,8 +30,33 @@ class ToastHandle {
   /// Lets a caller wait for a toast: `await Toast.show(...).closed`.
   final Future<void> closed;
 
+  /// How many times this message was raised while the toast was alive; 1 when
+  /// it was never repeated.
+  int get repeatCount => Toast.instance._byId[id]?.repeatCount ?? 1;
+
   /// Whether the toast is still on screen or still waiting in its queue.
   bool get isActive => Toast.instance.isActive(id);
+
+  /// Changes what a live toast says or looks like, in place.
+  ///
+  /// Only the given arguments change. Passing [duration] restarts the
+  /// dismissal timer with it, which is how a toast that stayed up while work
+  /// ran gets a normal lifetime once the work is done. A no-op once the toast
+  /// is gone.
+  void update({
+    String? title,
+    String? description,
+    ToastStyle? style,
+    Widget? icon,
+    Duration? duration,
+  }) => Toast.instance.updateById(
+    id,
+    title: title,
+    description: description,
+    style: style,
+    icon: icon,
+    duration: duration,
+  );
 
   /// Animates the toast out, whether it is on screen or still queued.
   ///
@@ -91,6 +115,14 @@ class Toast {
   /// How many toasts one position shows at once before the rest queue.
   static int maxVisible = defaultMaxVisible;
 
+  /// The [maxQueued] used unless set otherwise.
+  static const int defaultMaxQueued = 100;
+
+  /// How many toasts one position keeps waiting. When a new toast overflows
+  /// this, the lowest priority (then newest) waiting one is dropped, running
+  /// its `onDismissed`. Keeps a runaway producer from growing memory forever.
+  static int maxQueued = defaultMaxQueued;
+
   /// Wires up the toast overlay. Call once, before [show].
   ///
   /// [navigatorKey] must be the same key passed to your `MaterialApp`, since
@@ -142,6 +174,22 @@ class Toast {
   /// While a mouse rests on an interactive toast its [duration] timer is held,
   /// so a button can be reached; [pauseOnHover] turns that off.
   ///
+  /// [onShow] runs once the toast is on screen, after the frame that first
+  /// draws it, so it is the place for haptics or a sound:
+  /// `onShow: HapticFeedback.lightImpact`. A toast that waits in the queue
+  /// fires it only when it gets its slot, and a toast that is dismissed
+  /// before that frame never fires it.
+  ///
+  /// A screen reader announces the title and description as one live message.
+  /// Pass [semanticLabel] to announce something else, such as a fuller
+  /// sentence than the visible text.
+  ///
+  /// Pass [builder] to draw the card's content yourself. It replaces the icon,
+  /// title and description (still used for de-duplication) and the default
+  /// background, but not the shadow, sizing, animation, timer or queueing. The
+  /// toast counts as interactive, so the content can hold buttons; call
+  /// `handle.dismiss()` from them to close it.
+  ///
   /// Identical toasts are de-duplicated: if one with the same title and
   /// description is already visible or pending at this position, this call
   /// shows nothing new and returns the handle of that existing toast.
@@ -169,7 +217,11 @@ class Toast {
     bool dismissOnTap = false,
     bool dismissOnSwipe = false,
     bool pauseOnHover = true,
+    bool pauseOnTouch = true,
     bool restartOnDuplicate = false,
+    bool showRepeatCount = false,
+    ToastPriority priority = ToastPriority.normal,
+    DismissDirection swipeDirection = DismissDirection.horizontal,
     double? offset,
     int? maxLines,
     String? title,
@@ -180,6 +232,9 @@ class Toast {
     VoidCallback? onAction,
     VoidCallback? onTap,
     VoidCallback? onDismissed,
+    VoidCallback? onShow,
+    String? semanticLabel,
+    Widget Function(BuildContext context, ToastHandle handle)? builder,
   }) {
     if (navigatorKey == null) {
       throw Exception(
@@ -218,13 +273,95 @@ class Toast {
         dismissOnTap: dismissOnTap,
         dismissOnSwipe: dismissOnSwipe,
         pauseOnHover: pauseOnHover,
+        pauseOnTouch: pauseOnTouch,
         restartOnDuplicate: restartOnDuplicate,
+        showRepeatCount: showRepeatCount,
+        priority: priority,
+        swipeDirection: swipeDirection,
         actionLabel: actionLabel,
         onAction: onAction,
         onTap: onTap,
         onDismissed: onDismissed,
+        builder: builder,
+        onShow: onShow,
+        semanticLabel: semanticLabel,
       ),
     );
+  }
+
+  /// Shows a toast with an undo button that stays for five seconds.
+  ///
+  /// [onUndo] runs only when the button is pressed, never on timeout. Other
+  /// options of [show] can be tuned through the parameters here.
+  static ToastHandle undo({
+    required String description,
+    required VoidCallback onUndo,
+    String undoLabel = 'Undo',
+    Duration duration = const Duration(seconds: 5),
+    ToastPosition position = .bottom,
+    ToastStyle style = .minimal,
+    double? offset,
+    String? title,
+    VoidCallback? onDismissed,
+  }) => show(
+    description: description,
+    title: title,
+    actionLabel: undoLabel,
+    onAction: onUndo,
+    duration: duration,
+    position: position,
+    style: style,
+    offset: offset,
+    dismissOnSwipe: true,
+    onDismissed: onDismissed,
+  );
+
+  /// Follows [future] with one toast: [loading] stays up while it runs, then
+  /// the same toast turns into the [success] or [error] message and leaves
+  /// after [resultDuration].
+  ///
+  /// Returns [future]'s value, or rethrows its error, so it can wrap an
+  /// `await` in place. If the loading toast was dismissed meanwhile, the
+  /// result is not shown.
+  static Future<T> promise<T>(
+    Future<T> future, {
+    required String loading,
+    required String Function(T value) success,
+    required String Function(Object error) error,
+    ToastPosition position = .bottom,
+    Duration resultDuration = const Duration(seconds: 2),
+    double? offset,
+  }) async {
+    final handle = show(
+      description: loading,
+      duration: Duration.zero,
+      position: position,
+      offset: offset,
+      icon: const SizedBox.square(
+        dimension: 18,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      ),
+    );
+    try {
+      final value = await future;
+      instance.updateById(
+        handle.id,
+        description: success(value),
+        style: ToastStyle.success,
+        duration: resultDuration,
+        clearIcon: true,
+      );
+      return value;
+    } catch (e) {
+      instance.updateById(
+        handle.id,
+        description: error(e),
+        style: ToastStyle.error,
+        duration: resultDuration,
+        clearIcon: true,
+      );
+      rethrow;
+    }
   }
 
   /// Animates out every toast, and drops everything still queued.
@@ -251,7 +388,7 @@ class Toast {
 
   static const _ticker = _ToastTickerProvider();
 
-  final Map<ToastPosition, Queue<ToastItem>> _pendingToasts = {};
+  final Map<ToastPosition, List<ToastItem>> _pendingToasts = {};
 
   final Map<ToastPosition, List<ToastItem>> _activeToasts = {};
 
@@ -273,13 +410,17 @@ class Toast {
   ToastHandle _show(ToastConfig config) {
     final position = config.position;
     final active = _activeToasts.putIfAbsent(position, () => <ToastItem>[]);
-    final pending = _pendingToasts.putIfAbsent(position, Queue<ToastItem>.new);
+    final pending = _pendingToasts.putIfAbsent(position, () => <ToastItem>[]);
 
     for (final existing in active.followedBy(pending)) {
       // A toast on its way out is as good as gone; matching it would swallow
       // the new one and hand back a handle that is about to go inactive.
       if (!existing.isLeaving && existing.config == config) {
+        existing.repeatCount++;
         if (config.restartOnDuplicate) _startTimer(existing);
+        if (existing.config.showRepeatCount) {
+          _overlayEntries[position]?.markNeedsBuild();
+        }
         return ToastHandle._(existing.id, existing.closed);
       }
     }
@@ -294,8 +435,20 @@ class Toast {
   /// Queues [item], then lets [_promote] put it on screen if there is room.
   void _enqueue(ToastItem item) {
     final position = item.config.position;
-    _pendingToasts[position]!.add(item);
+    final pending = _pendingToasts[position]!;
+    // After the last item of equal or higher priority, so ties stay FIFO.
+    final at = pending.lastIndexWhere(
+      (each) => each.config.priority.index >= item.config.priority.index,
+    );
+    pending.insert(at + 1, item);
     _promote(position);
+    // Promotion may have taken room; whatever still overflows is dropped from
+    // the back, which is the lowest priority and newest.
+    while (pending.length > maxQueued) {
+      final dropped = pending.removeLast();
+      dropped.release();
+      dropped.config.onDismissed?.call();
+    }
     _drainLater(position);
   }
 
@@ -326,6 +479,12 @@ class Toast {
     entry.markNeedsBuild();
 
     _startTimer(item);
+    final onShow = item.config.onShow;
+    if (onShow != null) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!item.isClosed && !item.isLeaving) onShow();
+      });
+    }
     return true;
   }
 
@@ -334,10 +493,24 @@ class Toast {
     item.timer?.cancel();
     item.timer = null;
     if (item.config.duration > Duration.zero &&
+        item.holds == 0 &&
         item.controller != null &&
         !item.isLeaving) {
       item.timer = Timer(item.config.duration, () => _dismiss(item));
     }
+  }
+
+  /// A pointer started holding [item]; its timer stays stopped until every
+  /// holder has let go.
+  void _hold(ToastItem item) {
+    item.holds++;
+    item.timer?.cancel();
+    item.timer = null;
+  }
+
+  void _release(ToastItem item) {
+    if (item.holds > 0) item.holds--;
+    _startTimer(item);
   }
 
   /// Moves queued toasts onto the screen while [position] has free slots.
@@ -354,7 +527,7 @@ class Toast {
 
     while (pending.isNotEmpty && active.length < maxVisible) {
       if (!_addToast(pending.first)) return;
-      pending.removeFirst();
+      pending.removeAt(0);
     }
   }
 
@@ -489,15 +662,41 @@ class Toast {
     if (match != null && !match.isClosed) _dismiss(match);
   }
 
+  /// Updates the toast with [id], wherever it sits.
+  ///
+  /// Prefer [ToastHandle.update], which reads better at the call site.
+  void updateById(
+    int id, {
+    String? title,
+    String? description,
+    ToastStyle? style,
+    Widget? icon,
+    Duration? duration,
+    bool clearIcon = false,
+  }) {
+    final match = _byId[id];
+    if (match == null || match.isClosed || match.isLeaving) return;
+    match.config = match.config.copyWith(
+      title: title,
+      description: description,
+      style: style,
+      icon: icon,
+      duration: duration,
+      clearIcon: clearIcon,
+    );
+    if (duration != null) _startTimer(match);
+    _overlayEntries[match.config.position]?.markNeedsBuild();
+  }
+
   Iterable<ToastPosition> _positions(ToastPosition? position) =>
       position == null ? ToastPosition.values : [position];
 
   int _countIn(
     Map<ToastPosition, Iterable<ToastItem>> source,
     ToastPosition? position,
-  ) =>
-      _positions(position)
-          .fold(0, (sum, each) => sum + (source[each]?.length ?? 0));
+  ) => _positions(
+    position,
+  ).fold(0, (sum, each) => sum + (source[each]?.length ?? 0));
 
   Widget _buildOverlay(BuildContext context, ToastPosition position) {
     final effectiveAlignment = switch (position) {
@@ -569,7 +768,7 @@ class Toast {
     if (config.dismissOnSwipe) {
       child = Dismissible(
         key: ValueKey<int>(item.id),
-        direction: DismissDirection.horizontal,
+        direction: config.swipeDirection,
         onDismissed: (_) => _removeToast(item),
         child: child,
       );
@@ -650,56 +849,75 @@ class Toast {
     final Widget announced = Semantics(
       container: true,
       liveRegion: true,
-      label: [config.title, config.description].nonNulls.join('. '),
+      label:
+          config.semanticLabel ??
+          [config.title, config.description].nonNulls.join('. '),
       child: ExcludeSemantics(child: content),
     );
 
-    Widget card = Container(
-      padding: config.padding,
-      decoration: BoxDecoration(
-        // Slightly translucent, so the blur behind the card actually shows.
-        color: effectiveBgColor.withValues(alpha: theme.backgroundOpacity),
-        borderRadius: BorderRadius.circular(config.borderRadius),
-        border: theme.borderWidth > 0
-            ? Border.all(
-                color: theme.getBorderColor(brightness),
-                width: theme.borderWidth,
-              )
-            : null,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          effectiveIcon,
-          if (hasIcon) const SizedBox(width: 12.0),
-          Flexible(child: announced),
-          if (config.actionLabel != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 8.0),
-              child: TextButton(
-                onPressed: () {
-                  config.onAction?.call();
-                  _dismiss(item);
-                },
-                style: TextButton.styleFrom(
-                  foregroundColor: effectiveTextColor,
-                  minimumSize: Size.zero,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8.0,
-                    vertical: 4.0,
-                  ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: theme
-                      .getTitleStyle(effectiveTextColor)
-                      .copyWith(fontWeight: FontWeight.w700),
-                ),
-                child: Text(config.actionLabel!),
+    final builder = config.builder;
+    Widget card = builder != null
+        ? Builder(
+            builder: (ctx) => builder(ctx, ToastHandle._(item.id, item.closed)),
+          )
+        : Container(
+            padding: config.padding,
+            decoration: BoxDecoration(
+              // Slightly translucent, so the blur behind the card actually shows.
+              color: effectiveBgColor.withValues(
+                alpha: theme.backgroundOpacity,
               ),
+              borderRadius: BorderRadius.circular(config.borderRadius),
+              border: theme.borderWidth > 0
+                  ? Border.all(
+                      color: theme.getBorderColor(brightness),
+                      width: theme.borderWidth,
+                    )
+                  : null,
             ),
-        ],
-      ),
-    );
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                effectiveIcon,
+                if (hasIcon) const SizedBox(width: 12.0),
+                Flexible(child: announced),
+                if (config.showRepeatCount && item.repeatCount > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8.0),
+                    child: Text(
+                      '×${item.repeatCount}',
+                      style: theme
+                          .getTitleStyle(effectiveTextColor)
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                if (config.actionLabel != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8.0),
+                    child: TextButton(
+                      onPressed: () {
+                        config.onAction?.call();
+                        _dismiss(item);
+                      },
+                      style: TextButton.styleFrom(
+                        foregroundColor: effectiveTextColor,
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8.0,
+                          vertical: 4.0,
+                        ),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: theme
+                            .getTitleStyle(effectiveTextColor)
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      child: Text(config.actionLabel!),
+                    ),
+                  ),
+              ],
+            ),
+          );
 
     if (theme.blurSigma > 0) {
       card = BackdropFilter(
@@ -726,11 +944,25 @@ class Toast {
         config.pauseOnHover &&
         config.duration > Duration.zero) {
       card = MouseRegion(
-        onEnter: (_) {
-          item.timer?.cancel();
-          item.timer = null;
+        onEnter: (_) => _hold(item),
+        onExit: (_) => _release(item),
+        child: card,
+      );
+    }
+
+    if (config.isInteractive &&
+        config.pauseOnTouch &&
+        config.duration > Duration.zero) {
+      card = Listener(
+        onPointerDown: (e) {
+          if (e.kind != PointerDeviceKind.mouse) _hold(item);
         },
-        onExit: (_) => _startTimer(item),
+        onPointerUp: (e) {
+          if (e.kind != PointerDeviceKind.mouse) _release(item);
+        },
+        onPointerCancel: (e) {
+          if (e.kind != PointerDeviceKind.mouse) _release(item);
+        },
         child: card,
       );
     }

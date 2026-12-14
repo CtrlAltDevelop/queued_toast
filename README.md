@@ -1,5 +1,7 @@
 # queued_toast
 
+**[Try the live demo →](https://ctrlaltdevelop.github.io/queued_toast/)** — the example app, running in your browser.
+
 [![pub package](https://img.shields.io/pub/v/queued_toast.svg)](https://pub.dev/packages/queued_toast)
 [![pub points](https://img.shields.io/pub/points/queued_toast)](https://pub.dev/packages/queued_toast/score)
 [![CI](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml)
@@ -12,10 +14,6 @@
 Overlay toasts for Flutter that **queue per screen position**, de-duplicate identical
 messages, stack up to five at a time, and slide/fade in and out — all without a
 `BuildContext` at the call site.
-
-<p align="center">
-  <a href="https://ctrlaltdevelop.github.io/queued_toast/"><strong>▶ Try the live demo</strong></a>
-</p>
 
 <p align="center">
   <img src="screenshots/queue.gif" alt="Seven toasts raised at once: five stack up, two wait in the queue" width="300">
@@ -42,6 +40,11 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 - **Fully overridable per call** — colours, icon, radius, elevation, padding, margin, max width, offset, and both durations.
 - **Readable by default** — high-contrast surfaces, a hairline border, a blurred backdrop, and tuned type sizing, weight, tracking and line height.
 - **Interactive when you want it** — tap and swipe to dismiss, plus an optional action button. A toast with no callbacks never steals a tap from the screen underneath.
+- **Priorities** — `priority: ToastPriority.urgent` jumps ahead of waiting toasts; ties stay in order.
+- **Repeat counter** — `showRepeatCount` turns duplicates into a `×N` badge instead of silence.
+- **Undo** — `Toast.undo(description: ..., onUndo: ...)` for the delete-then-undo pattern.
+- **Touch-friendly** — the timer pauses while a finger or mouse is on the toast; `swipeDirection` limits which swipes dismiss.
+- **Bounded queue** — `Toast.maxQueued` keeps a runaway producer from growing memory.
 - **Dismissible by handle** — `Toast.show` returns a `ToastHandle` for closing or inspecting that one toast.
 - **Accessible** — every toast is announced to screen readers, and the slide and fade are skipped when the platform asks to reduce motion.
 - **Light on dependencies** — Flutter and its `material_ui` package, nothing else.
@@ -50,7 +53,7 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 
 ```yaml
 dependencies:
-  queued_toast: ">=1.2.0 <2.0.0"
+  queued_toast: ">=1.4.0 <2.0.0"
 ```
 
 Requires Flutter 3.44.0 or newer — Dart 3.12.0 or newer.
@@ -114,7 +117,12 @@ Toast.show(
 | `actionLabel` / `onAction` | `null` | Trailing button and its callback. The button dismisses the toast after running it. |
 | `onDismissed` | `null` | Called once the card has left the screen, however it went. |
 | `pauseOnHover` | `true` | Holds the `duration` timer while a mouse rests on an interactive toast. |
+| `pauseOnTouch` | `true` | Holds the `duration` timer while a finger is down on an interactive toast. |
+| `priority` | `ToastPriority.normal` | Order among waiting toasts: `low`, `normal`, `high`, `urgent`. |
+| `showRepeatCount` | `false` | Shows `×N` when the same message is raised again. |
+| `swipeDirection` | `DismissDirection.horizontal` | Which drags dismiss when `dismissOnSwipe` is on. |
 | `restartOnDuplicate` | `false` | A repeat of a toast already on screen restarts its `duration` timer. |
+| `semanticLabel` | `null` | What a screen reader announces instead of the title and description. |
 | `padding` | `EdgeInsets.symmetric(horizontal: 16, vertical: 12)` | Inside the card. |
 | `margin` | `EdgeInsets.all(12)` | Between the card and the screen edge. |
 
@@ -172,6 +180,7 @@ To control the stacks themselves:
 
 ```dart
 Toast.maxVisible = 3;                              // cap per position
+Toast.maxQueued = 50;                              // cap waiting per position (default 100)
 Toast.dismissAll(position: ToastPosition.top);     // animate a stack out
 Toast.reset();                                     // clear everything at once
 Toast.visibleCount(), Toast.queuedCount();         // inspect a stack

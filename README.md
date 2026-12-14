@@ -1,5 +1,7 @@
 # queued_toast
 
+**[Try the live demo →](https://ctrlaltdevelop.github.io/queued_toast/)** — the example app, running in your browser.
+
 [![pub package](https://img.shields.io/pub/v/queued_toast.svg)](https://pub.dev/packages/queued_toast)
 [![pub points](https://img.shields.io/pub/points/queued_toast)](https://pub.dev/packages/queued_toast/score)
 [![CI](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml)
@@ -12,10 +14,6 @@
 Overlay toasts for Flutter that **queue per screen position**, de-duplicate identical
 messages, stack up to five at a time, and slide/fade in and out — all without a
 `BuildContext` at the call site.
-
-<p align="center">
-  <a href="https://ctrlaltdevelop.github.io/queued_toast/"><strong>▶ Try the live demo</strong></a>
-</p>
 
 <p align="center">
   <img src="screenshots/queue.gif" alt="Seven toasts raised at once: five stack up, two wait in the queue" width="300">

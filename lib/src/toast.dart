@@ -180,6 +180,10 @@ class Toast {
   /// fires it only when it gets its slot, and a toast that is dismissed
   /// before that frame never fires it.
   ///
+  /// A screen reader announces the title and description as one live message.
+  /// Pass [semanticLabel] to announce something else, such as a fuller
+  /// sentence than the visible text.
+  ///
   /// Pass [builder] to draw the card's content yourself. It replaces the icon,
   /// title and description (still used for de-duplication) and the default
   /// background, but not the shadow, sizing, animation, timer or queueing. The
@@ -229,6 +233,7 @@ class Toast {
     VoidCallback? onTap,
     VoidCallback? onDismissed,
     VoidCallback? onShow,
+    String? semanticLabel,
     Widget Function(BuildContext context, ToastHandle handle)? builder,
   }) {
     if (navigatorKey == null) {
@@ -279,6 +284,7 @@ class Toast {
         onDismissed: onDismissed,
         builder: builder,
         onShow: onShow,
+        semanticLabel: semanticLabel,
       ),
     );
   }
@@ -843,7 +849,9 @@ class Toast {
     final Widget announced = Semantics(
       container: true,
       liveRegion: true,
-      label: [config.title, config.description].nonNulls.join('. '),
+      label:
+          config.semanticLabel ??
+          [config.title, config.description].nonNulls.join('. '),
       child: ExcludeSemantics(child: content),
     );
 

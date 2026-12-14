@@ -34,6 +34,7 @@ class ToastConfig {
     this.onDismissed,
     this.builder,
     this.onShow,
+    this.semanticLabel,
     this.actionLabel,
     this.onAction,
     this.dismissOnTap = false,
@@ -86,6 +87,9 @@ class ToastConfig {
   /// Called once the card is on screen, after the frame that first draws it.
   /// A natural place for haptic feedback or a sound.
   final VoidCallback? onShow;
+
+  /// What a screen reader announces instead of the title and description.
+  final String? semanticLabel;
 
   /// Label of the trailing action button. Null hides the button.
   final String? actionLabel;
@@ -156,6 +160,7 @@ class ToastConfig {
     onDismissed: onDismissed,
     builder: builder,
     onShow: onShow,
+    semanticLabel: semanticLabel,
     actionLabel: actionLabel,
     onAction: onAction,
     dismissOnTap: dismissOnTap,

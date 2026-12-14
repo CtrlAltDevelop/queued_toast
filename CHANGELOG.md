@@ -1,3 +1,7 @@
+## Unreleased
+
+- Audited every timer, animation controller and ticker for leaks (dismiss, dismissAll, reset, update, hover pause, dedupe); none found, now covered by regression tests.
+
 ## 1.4.0
 
 - `priority` (`ToastPriority`): a higher priority toast waiting for a slot is promoted before lower ones; equal priorities stay first come first served.

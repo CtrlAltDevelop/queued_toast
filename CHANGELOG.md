@@ -1,3 +1,12 @@
+## 1.4.0
+
+- `priority` (`ToastPriority`): a higher priority toast waiting for a slot is promoted before lower ones; equal priorities stay first come first served.
+- `showRepeatCount` and `ToastHandle.repeatCount`: a de-duplicated message counts its repeats and can show a `×N` badge.
+- `swipeDirection`: choose which drags dismiss a swipeable toast.
+- `Toast.undo`: a toast with an Undo button; the callback runs only on press, never on timeout.
+- `pauseOnTouch` (on by default): a finger or stylus held on an interactive toast holds its timer, alongside the existing hover pause.
+- Faster and bounded: `Toast.maxQueued` (default 100) caps each waiting queue, dropping the lowest priority newest toast; hover and touch now share one hold counter, so a timer is only (re)started once every pointer has let go.
+
 ## 1.3.2
 
 - Licensed under BSD-3-Clause. Requires a newer Dart SDK and Flutter; dependencies upgraded. No change to the public API.

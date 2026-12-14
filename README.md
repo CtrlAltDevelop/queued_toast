@@ -53,7 +53,7 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 
 ```yaml
 dependencies:
-  queued_toast: ">=1.5.0 <2.0.0"
+  queued_toast: ">=1.4.0 <2.0.0"
 ```
 
 Requires Flutter 3.44.0 or newer — Dart 3.12.0 or newer.

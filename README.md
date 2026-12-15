@@ -1,12 +1,12 @@
 # queued_toast
 
-**[Try the live demo →](https://ctrlaltdevelop.github.io/queued_toast/)** — the example app, running in your browser.
+**[Try the live demo →](https://ctrlaltdev.me/queued_toast/)** — the example app, running in your browser.
 
 [![pub package](https://img.shields.io/pub/v/queued_toast.svg)](https://pub.dev/packages/queued_toast)
 [![pub points](https://img.shields.io/pub/points/queued_toast)](https://pub.dev/packages/queued_toast/score)
 [![CI](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml)
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/queued_toast/blob/main/LICENSE)
-[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/queued_toast/)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdev.me/queued_toast/)
 [![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![Flutter](https://img.shields.io/badge/Flutter-%E2%89%A53.44-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/queued_toast)](https://github.com/CtrlAltDevelop/queued_toast/commits)

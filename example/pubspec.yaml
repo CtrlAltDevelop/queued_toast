@@ -11,10 +11,10 @@ dependencies:
     sdk: flutter
   queued_toast:
     path: ../
-  material_ui: ^1.14.0
+  material_ui: 1.14.0
 
 dev_dependencies:
-  flutter_lints: ^6.0.0
+  flutter_lints: 6.0.0
   flutter_test:
     sdk: flutter
 

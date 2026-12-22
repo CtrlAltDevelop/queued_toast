@@ -1,15 +1,20 @@
 # queued_toast
 
-**[Try the live demo →](https://ctrlaltdev.me/queued_toast/)** — the example app, running in your browser.
+<p align="center">
+  <a href="https://ctrlaltdev.me/queued_toast/">
+    <img src="https://img.shields.io/badge/%E2%96%B6_LIVE_DEMO-Try_it_in_your_browser-0175C2?style=for-the-badge&logo=flutter&logoColor=white&labelColor=0F172A" alt="Live demo: try it in your browser" height="44">
+  </a>
+</p>
 
 [![pub package](https://img.shields.io/pub/v/queued_toast.svg)](https://pub.dev/packages/queued_toast)
 [![pub points](https://img.shields.io/pub/points/queued_toast)](https://pub.dev/packages/queued_toast/score)
-[![CI](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml)
+[![pub likes](https://img.shields.io/pub/likes/queued_toast)](https://pub.dev/packages/queued_toast/score)
+[![CI](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CtrlAltDevelop/queued_toast/actions/workflows/ci.yml?query=branch%3Amain)
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/queued_toast/blob/main/LICENSE)
 [![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdev.me/queued_toast/)
 [![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![Flutter](https://img.shields.io/badge/Flutter-%E2%89%A53.44-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
-[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/queued_toast)](https://github.com/CtrlAltDevelop/queued_toast/commits)
+[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/queued_toast/main)](https://github.com/CtrlAltDevelop/queued_toast/commits/main)
 
 Overlay toasts for Flutter that **queue per screen position**, de-duplicate identical
 messages, stack up to five at a time, and slide/fade in and out — all without a

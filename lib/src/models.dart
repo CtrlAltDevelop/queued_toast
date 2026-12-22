@@ -7,8 +7,9 @@ import 'toast.dart';
 
 /// An immutable description of one toast.
 ///
-/// Equality is based on title and description only, which is what lets
-/// [Toast.show] drop duplicates of a message that is already on screen.
+/// Equality is based on [dedupeKey] when either side has one, and on title and
+/// description otherwise, which is what lets [Toast.show] drop duplicates of a
+/// message that is already on screen.
 @immutable
 class ToastConfig {
   /// Creates a toast configuration.
@@ -35,6 +36,12 @@ class ToastConfig {
     this.builder,
     this.onShow,
     this.semanticLabel,
+    this.dedupeKey,
+    this.group,
+    this.alignment = ToastAlignment.center,
+    this.showProgress = false,
+    this.showCloseButton = false,
+    this.transitionBuilder,
     this.actionLabel,
     this.onAction,
     this.dismissOnTap = false,
@@ -90,6 +97,24 @@ class ToastConfig {
 
   /// What a screen reader announces instead of the title and description.
   final String? semanticLabel;
+
+  /// Replaces title and description as what marks a duplicate.
+  final Object? dedupeKey;
+
+  /// Tag that `Toast.dismissGroup` matches.
+  final Object? group;
+
+  /// Where the card sits across the stack.
+  final ToastAlignment alignment;
+
+  /// Whether a bar counts down [duration].
+  final bool showProgress;
+
+  /// Whether the default card has a close button.
+  final bool showCloseButton;
+
+  /// Replaces the slide and fade.
+  final ToastTransitionBuilder? transitionBuilder;
 
   /// Label of the trailing action button. Null hides the button.
   final String? actionLabel;
@@ -161,6 +186,12 @@ class ToastConfig {
     builder: builder,
     onShow: onShow,
     semanticLabel: semanticLabel,
+    dedupeKey: dedupeKey,
+    group: group,
+    alignment: alignment,
+    showProgress: showProgress,
+    showCloseButton: showCloseButton,
+    transitionBuilder: transitionBuilder,
     actionLabel: actionLabel,
     onAction: onAction,
     dismissOnTap: dismissOnTap,
@@ -182,16 +213,18 @@ class ToastConfig {
       dismissOnTap ||
       dismissOnSwipe ||
       onAction != null ||
+      showCloseButton ||
       builder != null;
 
   @override
   bool operator ==(Object other) =>
       other is ToastConfig &&
-      other.title == title &&
-      other.description == description;
+      other.dedupeKey == dedupeKey &&
+      (dedupeKey != null ||
+          (other.title == title && other.description == description));
 
   @override
-  int get hashCode => Object.hash(title, description);
+  int get hashCode => dedupeKey?.hashCode ?? Object.hash(title, description);
 }
 
 /// One toast tracked by [Toast], either on screen or waiting in a queue.
@@ -212,6 +245,13 @@ class ToastItem {
   /// its status listener leaked) on every frame the stack rebuilds.
   CurvedAnimation? animation;
 
+  /// The card widget last built for this toast; null when it is out of date.
+  Widget? view;
+
+  /// The theme [view] was made with, typed loosely to keep this file free of
+  /// the theme.
+  Object? viewTheme;
+
   /// How many times this message was raised while it was on screen or queued.
   int repeatCount = 1;
 
@@ -221,6 +261,15 @@ class ToastItem {
   /// Fires when [ToastConfig.duration] elapses. Null for a toast that has no
   /// timed dismissal, or whose timer has already been cancelled.
   Timer? timer;
+
+  /// Drives the countdown bar. Null unless the toast shows one.
+  AnimationController? progress;
+
+  /// Set by `ToastHandle.pause`.
+  bool paused = false;
+
+  /// Why the toast is leaving, once something decided.
+  ToastDismissReason? reason;
 
   /// Set once the toast starts animating out, so it is only dismissed once.
   bool isLeaving = false;
@@ -233,10 +282,16 @@ class ToastItem {
   /// Completes once the toast is gone, however it went.
   Future<void> get closed => _closed.future;
 
-  /// Stops the timer, disposes the animation and settles [closed].
+  final Completer<ToastDismissReason> _reason = Completer<ToastDismissReason>();
+
+  /// Completes with why the toast went.
+  Future<ToastDismissReason> get dismissReason => _reason.future;
+
+  /// Stops the timer, disposes the animations and settles [closed] and
+  /// [dismissReason]. [fallback] applies when no [reason] was set.
   ///
   /// Safe to call more than once, and on a toast that never left the queue.
-  void release() {
+  void release([ToastDismissReason fallback = ToastDismissReason.reset]) {
     isLeaving = true;
     timer?.cancel();
     timer = null;
@@ -244,6 +299,10 @@ class ToastItem {
     animation = null;
     controller?.dispose();
     controller = null;
-    if (!_closed.isCompleted) _closed.complete();
+    progress?.dispose();
+    progress = null;
+    if (_closed.isCompleted) return;
+    _closed.complete();
+    _reason.complete(reason ?? fallback);
   }
 }

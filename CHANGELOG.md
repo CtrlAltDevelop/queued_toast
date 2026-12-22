@@ -1,3 +1,31 @@
+## 1.5.0
+
+New:
+
+- `showProgress`: a countdown bar.
+- `showCloseButton`: a close button on the default card.
+- `dedupeKey`: choose what counts as a duplicate.
+- `group` and `Toast.dismissGroup`.
+- `ToastHandle.dismissReason` (`ToastDismissReason`): why a toast went.
+- `ToastHandle.pause`, `resume` and `isPaused`.
+- `Toast.init(pauseInBackground: true)`: hold timers while the app is hidden.
+- `transitionBuilder`: your own enter and exit animation.
+- `alignment` (`ToastAlignment`): start, center or end.
+- `Toast.init(defaults: ToastDefaults(...))`: app-wide option defaults.
+
+Performance:
+
+- A change to a stack now rebuilds only the toast that changed. A `builder` is therefore no longer re-run when other toasts come and go; watch your own state inside it.
+- Stacked cards share one backdrop blur group.
+
+Fixed (behaviour changes):
+
+- Top and center stacks take their margin and offset from the oldest toast, not the newest.
+- Tapping the action again while the toast animates out no longer reruns `onAction`.
+- `Toast.undo` toasts are never de-duplicated, so each `onUndo` is kept.
+- Each `Toast.promise` call gets its own toast, even with the same loading text.
+- `semanticLabel` is announced for `builder` toasts too.
+
 ## 1.4.0
 
 - `priority` (`ToastPriority`): a higher priority toast waiting for a slot is promoted before lower ones; equal priorities stay first come first served.

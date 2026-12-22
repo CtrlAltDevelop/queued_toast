@@ -4,6 +4,7 @@
 /// from anywhere — no `BuildContext` required at the call site.
 library;
 
+export 'src/defaults.dart';
 export 'src/enums.dart';
 export 'src/toast.dart';
 export 'src/toast_theme.dart';

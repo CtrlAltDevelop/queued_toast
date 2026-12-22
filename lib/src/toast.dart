@@ -194,6 +194,10 @@ class Toast {
   /// description is already visible or pending at this position, this call
   /// shows nothing new and returns the handle of that existing toast.
   ///
+  /// Pass [dedupeKey] to decide what counts as identical yourself: toasts with
+  /// equal keys are merged whatever they say (the first one's content stays),
+  /// and a keyed toast never merges with an unkeyed one.
+  ///
   /// Pass [restartOnDuplicate] to make such a repeat restart the visible
   /// toast's [duration] timer, so a message that keeps being raised stays up
   /// instead of timing out mid-burst.
@@ -235,6 +239,7 @@ class Toast {
     VoidCallback? onShow,
     String? semanticLabel,
     Widget Function(BuildContext context, ToastHandle handle)? builder,
+    Object? dedupeKey,
   }) {
     if (navigatorKey == null) {
       throw Exception(
@@ -285,6 +290,7 @@ class Toast {
         builder: builder,
         onShow: onShow,
         semanticLabel: semanticLabel,
+        dedupeKey: dedupeKey,
       ),
     );
   }
@@ -304,6 +310,8 @@ class Toast {
     String? title,
     VoidCallback? onDismissed,
   }) => show(
+    // Never merged with a twin, or the second one's [onUndo] would be lost.
+    dedupeKey: Object(),
     description: description,
     title: title,
     actionLabel: undoLabel,
@@ -333,6 +341,8 @@ class Toast {
     double? offset,
   }) async {
     final handle = show(
+      // Each future needs its own toast, even with the same loading text.
+      dedupeKey: Object(),
       description: loading,
       duration: Duration.zero,
       position: position,
@@ -708,7 +718,10 @@ class Toast {
     final items = _activeToasts[position]!;
     // The oldest toast still on screen owns the stack's margin and offset, so
     // the whole stack does not jump as toasts come and go.
-    final anchor = items.isNotEmpty ? items.first.config : null;
+    // Newest goes last at the bottom and first elsewhere (see [_addToast]).
+    final anchor = items.isEmpty
+        ? null
+        : (position == ToastPosition.bottom ? items.first : items.last).config;
     final margin = anchor?.margin ?? EdgeInsets.zero;
     final offset = anchor?.offset ?? 0.3 * MediaQuery.sizeOf(context).height;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -799,6 +812,25 @@ class Toast {
     return config.isInteractive ? child : IgnorePointer(child: child);
   }
 
+  Widget _buildCustomContent(
+    ToastItem item,
+    Widget Function(BuildContext context, ToastHandle handle) builder,
+  ) {
+    final Widget content = Builder(
+      builder: (ctx) => builder(ctx, ToastHandle._(item.id, item.closed)),
+    );
+    final label = item.config.semanticLabel;
+    if (label == null) return content;
+    // Children stay reachable, so buttons inside the content keep working.
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      liveRegion: true,
+      label: label,
+      child: content,
+    );
+  }
+
   Widget _buildToastWidget(BuildContext context, ToastItem item) {
     final config = item.config;
     final brightness = Theme.of(context).brightness;
@@ -857,9 +889,7 @@ class Toast {
 
     final builder = config.builder;
     Widget card = builder != null
-        ? Builder(
-            builder: (ctx) => builder(ctx, ToastHandle._(item.id, item.closed)),
-          )
+        ? _buildCustomContent(item, builder)
         : Container(
             padding: config.padding,
             decoration: BoxDecoration(
@@ -897,6 +927,8 @@ class Toast {
                     padding: const EdgeInsets.only(left: 8.0),
                     child: TextButton(
                       onPressed: () {
+                        // The button stays tappable while the card animates out.
+                        if (item.isLeaving) return;
                         config.onAction?.call();
                         _dismiss(item);
                       },

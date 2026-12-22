@@ -7,8 +7,9 @@ import 'toast.dart';
 
 /// An immutable description of one toast.
 ///
-/// Equality is based on title and description only, which is what lets
-/// [Toast.show] drop duplicates of a message that is already on screen.
+/// Equality is based on [dedupeKey] when either side has one, and on title and
+/// description otherwise, which is what lets [Toast.show] drop duplicates of a
+/// message that is already on screen.
 @immutable
 class ToastConfig {
   /// Creates a toast configuration.
@@ -35,6 +36,7 @@ class ToastConfig {
     this.builder,
     this.onShow,
     this.semanticLabel,
+    this.dedupeKey,
     this.actionLabel,
     this.onAction,
     this.dismissOnTap = false,
@@ -90,6 +92,9 @@ class ToastConfig {
 
   /// What a screen reader announces instead of the title and description.
   final String? semanticLabel;
+
+  /// Replaces title and description as what marks a duplicate.
+  final Object? dedupeKey;
 
   /// Label of the trailing action button. Null hides the button.
   final String? actionLabel;
@@ -161,6 +166,7 @@ class ToastConfig {
     builder: builder,
     onShow: onShow,
     semanticLabel: semanticLabel,
+    dedupeKey: dedupeKey,
     actionLabel: actionLabel,
     onAction: onAction,
     dismissOnTap: dismissOnTap,
@@ -187,11 +193,12 @@ class ToastConfig {
   @override
   bool operator ==(Object other) =>
       other is ToastConfig &&
-      other.title == title &&
-      other.description == description;
+      other.dedupeKey == dedupeKey &&
+      (dedupeKey != null ||
+          (other.title == title && other.description == description));
 
   @override
-  int get hashCode => Object.hash(title, description);
+  int get hashCode => dedupeKey?.hashCode ?? Object.hash(title, description);
 }
 
 /// One toast tracked by [Toast], either on screen or waiting in a queue.

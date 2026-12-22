@@ -4,73 +4,22 @@ import 'dart:ui';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'defaults.dart';
 import 'enums.dart';
 import 'models.dart';
 import 'toast_theme.dart';
 
+part 'toast_handle.dart';
 part 'toast_view.dart';
 
-/// A live reference to one toast raised by [Toast.show].
-///
-/// Keep it to dismiss the toast early, or to check whether it is still around:
-///
-/// ```dart
-/// final saving = Toast.show(description: 'Saving…', duration: Duration.zero);
-/// await repository.save();
-/// saving.dismiss();
-/// ```
-@immutable
-class ToastHandle {
-  const ToastHandle._(this.id, this.closed);
-
-  /// Identifies the toast inside its position's queue.
-  final int id;
-
-  /// Completes once the toast is gone — dismissed, timed out, swiped away,
-  /// dropped from the queue or torn down by [Toast.reset].
-  ///
-  /// Lets a caller wait for a toast: `await Toast.show(...).closed`.
-  final Future<void> closed;
-
-  /// How many times this message was raised while the toast was alive; 1 when
-  /// it was never repeated.
-  int get repeatCount => Toast.instance._byId[id]?.repeatCount ?? 1;
-
-  /// Whether the toast is still on screen or still waiting in its queue.
-  bool get isActive => Toast.instance.isActive(id);
-
-  /// Changes what a live toast says or looks like, in place.
-  ///
-  /// Only the given arguments change. Passing [duration] restarts the
-  /// dismissal timer with it, which is how a toast that stayed up while work
-  /// ran gets a normal lifetime once the work is done. A no-op once the toast
-  /// is gone.
-  void update({
-    String? title,
-    String? description,
-    ToastStyle? style,
-    Widget? icon,
-    Duration? duration,
-  }) => Toast.instance.updateById(
-    id,
-    title: title,
-    description: description,
-    style: style,
-    icon: icon,
-    duration: duration,
-  );
-
-  /// Animates the toast out, whether it is on screen or still queued.
-  ///
-  /// A no-op once the toast is gone, so it is safe to call more than once.
-  void dismiss() => Toast.instance.dismissById(id);
-
-  @override
-  bool operator ==(Object other) => other is ToastHandle && other.id == id;
-
-  @override
-  int get hashCode => id.hashCode;
-}
+/// Wraps a toast in its own enter and exit transition. [animation] runs from 0
+/// to 1 on the way in and back to 0 on the way out.
+typedef ToastTransitionBuilder =
+    Widget Function(
+      BuildContext context,
+      Animation<double> animation,
+      Widget child,
+    );
 
 /// Drives the toast animations without borrowing a widget's ticker.
 ///
@@ -111,6 +60,14 @@ class Toast {
   /// Colours and text styles applied to every toast, unless overridden per call.
   static ToastTheme theme = const ToastTheme();
 
+  /// Fallbacks for the options a [show] call leaves out.
+  static ToastDefaults defaults = const ToastDefaults();
+
+  /// Whether timers stop while the app is in the background. Set by [init].
+  static bool get pauseInBackground => _lifecycle != null;
+
+  static AppLifecycleListener? _lifecycle;
+
   /// The [maxVisible] used when [init] is not told otherwise.
   static const int defaultMaxVisible = 5;
 
@@ -130,7 +87,9 @@ class Toast {
   /// [navigatorKey] must be the same key passed to your `MaterialApp`, since
   /// toasts are inserted into that navigator's overlay. Pass [theme] to restyle
   /// every toast at once, and [maxVisible] to change how many toasts a single
-  /// position shows before the rest queue.
+  /// position shows before the rest queue, [defaults] to set app-wide options,
+  /// and [pauseInBackground] to hold every timer while the app is hidden; each
+  /// one starts over in full when the app returns.
   ///
   /// Calling [init] again with a different key clears anything still on screen,
   /// since it belonged to the old navigator.
@@ -138,6 +97,8 @@ class Toast {
     required GlobalKey<NavigatorState> navigatorKey,
     ToastTheme? theme,
     int maxVisible = defaultMaxVisible,
+    ToastDefaults? defaults,
+    bool pauseInBackground = false,
   }) {
     assert(maxVisible >= 1, 'maxVisible must be at least 1.');
     if (Toast.navigatorKey != null && Toast.navigatorKey != navigatorKey) {
@@ -147,6 +108,17 @@ class Toast {
     Toast.maxVisible = maxVisible;
     if (theme != null) {
       Toast.theme = theme;
+    }
+    if (defaults != null) {
+      Toast.defaults = defaults;
+    }
+    _lifecycle?.dispose();
+    _lifecycle = null;
+    if (pauseInBackground) {
+      WidgetsFlutterBinding.ensureInitialized();
+      _lifecycle = AppLifecycleListener(
+        onStateChange: (_) => instance._syncTimers(),
+      );
     }
   }
 
@@ -204,24 +176,33 @@ class Toast {
   /// toast's [duration] timer, so a message that keeps being raised stays up
   /// instead of timing out mid-burst.
   ///
+  /// [showProgress] draws a bar that empties as [duration] runs out, and
+  /// [showCloseButton] adds a trailing close button (which makes the toast
+  /// interactive; a [builder] draws its own). [alignment] places the toast at
+  /// the start or end of its stack. [group] tags it for [dismissGroup].
+  /// [transitionBuilder] replaces the slide and fade; it is skipped, like them,
+  /// when the platform asks for reduced motion.
+  ///
+  /// Options left null come from [defaults].
+  ///
   /// Throws if [init] has not been called.
   static ToastHandle show({
     required String description,
     double iconSize = 20.0,
     double elevation = 6.0,
     double borderRadius = 14.0,
-    double maxWidth = 420.0,
-    ToastStyle style = .minimal,
-    ToastPosition position = .bottom,
-    Duration duration = const Duration(seconds: 2),
-    Duration animationDuration = const Duration(milliseconds: 300),
+    double? maxWidth,
+    ToastStyle? style,
+    ToastPosition? position,
+    Duration? duration,
+    Duration? animationDuration,
     EdgeInsets padding = const EdgeInsets.symmetric(
       horizontal: 16,
       vertical: 12,
     ),
-    EdgeInsets margin = const EdgeInsets.all(12),
-    bool dismissOnTap = false,
-    bool dismissOnSwipe = false,
+    EdgeInsets? margin,
+    bool? dismissOnTap,
+    bool? dismissOnSwipe,
     bool pauseOnHover = true,
     bool pauseOnTouch = true,
     bool restartOnDuplicate = false,
@@ -242,6 +223,11 @@ class Toast {
     String? semanticLabel,
     Widget Function(BuildContext context, ToastHandle handle)? builder,
     Object? dedupeKey,
+    Object? group,
+    ToastAlignment? alignment,
+    bool? showProgress,
+    bool? showCloseButton,
+    ToastTransitionBuilder? transitionBuilder,
   }) {
     if (navigatorKey == null) {
       throw Exception(
@@ -249,7 +235,7 @@ class Toast {
       );
     }
     assert(
-      duration >= Duration.zero,
+      duration == null || duration >= Duration.zero,
       'duration must not be negative; use Duration.zero for a toast that '
       'stays until it is dismissed.',
     );
@@ -260,25 +246,25 @@ class Toast {
 
     return instance._show(
       ToastConfig(
-        position: position,
+        position: position ?? defaults.position,
         title: title,
         description: description,
         icon: icon,
-        style: style,
-        duration: duration,
-        animationDuration: animationDuration,
+        style: style ?? defaults.style,
+        duration: duration ?? defaults.duration,
+        animationDuration: animationDuration ?? defaults.animationDuration,
         bgColor: bgColor,
         textColor: textColor,
         iconSize: iconSize,
         borderRadius: borderRadius,
         elevation: elevation,
         padding: padding,
-        margin: margin,
-        maxWidth: maxWidth,
+        margin: margin ?? defaults.margin,
+        maxWidth: maxWidth ?? defaults.maxWidth,
         maxLines: maxLines,
-        offset: offset,
-        dismissOnTap: dismissOnTap,
-        dismissOnSwipe: dismissOnSwipe,
+        offset: offset ?? defaults.offset,
+        dismissOnTap: dismissOnTap ?? defaults.dismissOnTap,
+        dismissOnSwipe: dismissOnSwipe ?? defaults.dismissOnSwipe,
         pauseOnHover: pauseOnHover,
         pauseOnTouch: pauseOnTouch,
         restartOnDuplicate: restartOnDuplicate,
@@ -293,6 +279,11 @@ class Toast {
         onShow: onShow,
         semanticLabel: semanticLabel,
         dedupeKey: dedupeKey,
+        group: group,
+        alignment: alignment ?? defaults.alignment,
+        showProgress: showProgress ?? defaults.showProgress,
+        showCloseButton: showCloseButton ?? defaults.showCloseButton,
+        transitionBuilder: transitionBuilder,
       ),
     );
   }
@@ -306,8 +297,8 @@ class Toast {
     required VoidCallback onUndo,
     String undoLabel = 'Undo',
     Duration duration = const Duration(seconds: 5),
-    ToastPosition position = .bottom,
-    ToastStyle style = .minimal,
+    ToastPosition? position,
+    ToastStyle? style,
     double? offset,
     String? title,
     VoidCallback? onDismissed,
@@ -338,8 +329,8 @@ class Toast {
     required String loading,
     required String Function(T value) success,
     required String Function(Object error) error,
-    ToastPosition position = .bottom,
-    Duration resultDuration = const Duration(seconds: 2),
+    ToastPosition? position,
+    Duration? resultDuration,
     double? offset,
   }) async {
     final handle = show(
@@ -360,7 +351,7 @@ class Toast {
         handle.id,
         description: success(value),
         style: ToastStyle.success,
-        duration: resultDuration,
+        duration: resultDuration ?? defaults.duration,
         clearIcon: true,
       );
       return value;
@@ -369,7 +360,7 @@ class Toast {
         handle.id,
         description: error(e),
         style: ToastStyle.error,
-        duration: resultDuration,
+        duration: resultDuration ?? defaults.duration,
         clearIcon: true,
       );
       rethrow;
@@ -380,7 +371,11 @@ class Toast {
   ///
   /// Pass [position] to clear one stack and leave the others alone.
   static void dismissAll({ToastPosition? position}) =>
-      instance._dismissAll(position);
+      instance._dismissWhere(position, (_) => true);
+
+  /// Animates out the toasts shown with this [group], queued ones included.
+  static void dismissGroup(Object group, {ToastPosition? position}) =>
+      instance._dismissWhere(position, (config) => config.group == group);
 
   /// Removes every toast at once, without animating, and clears the queues.
   ///
@@ -431,7 +426,11 @@ class Toast {
         existing.repeatCount++;
         if (config.restartOnDuplicate) _startTimer(existing);
         if (existing.config.showRepeatCount) _refresh(existing);
-        return ToastHandle._(existing.id, existing.closed);
+        return ToastHandle._(
+          existing.id,
+          existing.closed,
+          existing.dismissReason,
+        );
       }
     }
 
@@ -439,7 +438,7 @@ class Toast {
     _byId[item.id] = item;
     unawaited(item.closed.whenComplete(() => _byId.remove(item.id)));
     _enqueue(item);
-    return ToastHandle._(item.id, item.closed);
+    return ToastHandle._(item.id, item.closed, item.dismissReason);
   }
 
   /// Queues [item], then lets [_promote] put it on screen if there is room.
@@ -456,7 +455,7 @@ class Toast {
     // the back, which is the lowest priority and newest.
     while (pending.length > maxQueued) {
       final dropped = pending.removeLast();
-      dropped.release();
+      dropped.release(ToastDismissReason.overflow);
       dropped.config.onDismissed?.call();
     }
     _drainLater(position);
@@ -475,6 +474,13 @@ class Toast {
       duration: item.config.animationDuration,
     );
     item.controller = controller;
+    if (item.config.showProgress) {
+      item.progress = AnimationController(
+        vsync: _ticker,
+        // A countdown is information, so reduced motion must not speed it up.
+        animationBehavior: AnimationBehavior.preserve,
+      );
+    }
     item.animation = CurvedAnimation(
       parent: controller,
       curve: Curves.easeOutCubic,
@@ -498,24 +504,63 @@ class Toast {
     return true;
   }
 
-  /// (Re)starts [item]'s dismissal timer, unless it has none or is leaving.
+  /// (Re)starts [item]'s dismissal timer and countdown, unless something is
+  /// holding it, it has none or it is leaving.
   void _startTimer(ToastItem item) {
-    item.timer?.cancel();
-    item.timer = null;
-    if (item.config.duration > Duration.zero &&
+    _stopTimer(item);
+    final duration = item.config.duration;
+    if (duration > Duration.zero &&
         item.holds == 0 &&
+        !item.paused &&
+        !_isSuspended &&
         item.controller != null &&
         !item.isLeaving) {
-      item.timer = Timer(item.config.duration, () => _dismiss(item));
+      item.timer = Timer(
+        duration,
+        () => _dismiss(item, ToastDismissReason.timeout),
+      );
+      item.progress?.duration = duration;
+      item.progress?.forward(from: 0);
     }
+  }
+
+  void _stopTimer(ToastItem item) {
+    item.timer?.cancel();
+    item.timer = null;
+    item.progress?.stop();
+  }
+
+  bool get _isSuspended =>
+      pauseInBackground &&
+      const {
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.detached,
+      }.contains(SchedulerBinding.instance.lifecycleState);
+
+  /// Stops or restarts every timer after the app's lifecycle changed.
+  void _syncTimers() {
+    for (final item in _activeToasts.values.expand((items) => items)) {
+      if (_isSuspended) {
+        _stopTimer(item);
+      } else if (item.timer == null) {
+        _startTimer(item);
+      }
+    }
+  }
+
+  void _setPaused(int id, bool paused) {
+    final item = _byId[id];
+    if (item == null || item.isLeaving || item.paused == paused) return;
+    item.paused = paused;
+    _startTimer(item);
   }
 
   /// A pointer started holding [item]; its timer stays stopped until every
   /// holder has let go.
   void _hold(ToastItem item) {
     item.holds++;
-    item.timer?.cancel();
-    item.timer = null;
+    _stopTimer(item);
   }
 
   void _release(ToastItem item) {
@@ -585,10 +630,10 @@ class Toast {
     entry.dispose();
   }
 
-  void _dismiss(ToastItem item) {
-    item.timer?.cancel();
-    item.timer = null;
+  void _dismiss(ToastItem item, ToastDismissReason reason) {
+    _stopTimer(item);
     if (item.isLeaving) return;
+    item.reason = reason;
 
     final controller = item.controller;
     if (controller == null) {
@@ -623,20 +668,25 @@ class Toast {
     item.config.onDismissed?.call();
   }
 
-  void _dismissAll(ToastPosition? position) {
+  void _dismissWhere(
+    ToastPosition? position,
+    bool Function(ToastConfig config) matches,
+  ) {
     for (final each in _positions(position)) {
       final pending = _pendingToasts[each];
       if (pending != null) {
-        final dropped = pending.toList(growable: false);
-        pending.clear();
+        final dropped = pending
+            .where((item) => matches(item.config))
+            .toList(growable: false);
+        pending.removeWhere(dropped.contains);
         for (final item in dropped) {
-          item.release();
+          item.release(ToastDismissReason.dismissed);
           item.config.onDismissed?.call();
         }
       }
       // Copied, since dismissing mutates the active list.
       for (final item in _activeToasts[each]?.toList() ?? const <ToastItem>[]) {
-        _dismiss(item);
+        if (matches(item.config)) _dismiss(item, ToastDismissReason.dismissed);
       }
     }
   }
@@ -669,7 +719,9 @@ class Toast {
   /// Prefer [ToastHandle.dismiss], which reads better at the call site.
   void dismissById(int id) {
     final match = _byId[id];
-    if (match != null && !match.isClosed) _dismiss(match);
+    if (match != null && !match.isClosed) {
+      _dismiss(match, ToastDismissReason.dismissed);
+    }
   }
 
   /// Updates the toast with [id], wherever it sits.

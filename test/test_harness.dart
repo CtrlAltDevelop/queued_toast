@@ -25,6 +25,7 @@ void toastTest(String description, WidgetTesterCallback body) {
     Toast.navigatorKey = null;
     Toast.theme = const ToastTheme();
     Toast.maxVisible = Toast.defaultMaxVisible;
+    Toast.defaults = const ToastDefaults();
     try {
       await body(tester);
     } finally {

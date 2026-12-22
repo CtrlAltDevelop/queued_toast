@@ -51,3 +51,42 @@ enum ToastPriority {
   /// Jumps ahead of everything.
   urgent,
 }
+
+/// Where a toast sits across the width of its stack.
+enum ToastAlignment {
+  /// The leading edge: left in left-to-right layouts.
+  start,
+
+  /// The middle. The default.
+  center,
+
+  /// The trailing edge: right in left-to-right layouts.
+  end,
+}
+
+/// Why a toast went away, as reported by `ToastHandle.dismissReason`.
+enum ToastDismissReason {
+  /// Its duration elapsed.
+  timeout,
+
+  /// Code asked: `dismiss`, `Toast.dismissAll` or `Toast.dismissGroup`.
+  dismissed,
+
+  /// A tap on a `dismissOnTap` toast.
+  tap,
+
+  /// A swipe on a `dismissOnSwipe` toast.
+  swipe,
+
+  /// Its action button was pressed.
+  action,
+
+  /// Its close button was pressed.
+  closeButton,
+
+  /// The queue was full, so it was dropped before being shown.
+  overflow,
+
+  /// Torn down without animating: `Toast.reset` or a replaced navigator.
+  reset,
+}

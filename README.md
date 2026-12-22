@@ -50,6 +50,11 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 - **Undo** — `Toast.undo(description: ..., onUndo: ...)` for the delete-then-undo pattern.
 - **Touch-friendly** — the timer pauses while a finger or mouse is on the toast; `swipeDirection` limits which swipes dismiss.
 - **Bounded queue** — `Toast.maxQueued` keeps a runaway producer from growing memory.
+- **Countdown and close button** — `showProgress` draws the time left; `showCloseButton` adds an explicit way out.
+- **Groups and dedupe keys** — `group` with `Toast.dismissGroup`, and `dedupeKey` to choose what counts as a repeat.
+- **Pause and resume** — `handle.pause()` / `resume()`, or `pauseInBackground` for the whole app.
+- **Dismiss reason** — `handle.dismissReason` says whether it timed out, was swiped, tapped and so on.
+- **Your own look** — `alignment` for corner toasts, `transitionBuilder` for the animation, `ToastDefaults` for app-wide settings.
 - **Dismissible by handle** — `Toast.show` returns a `ToastHandle` for closing or inspecting that one toast.
 - **Accessible** — every toast is announced to screen readers, and the slide and fade are skipped when the platform asks to reduce motion.
 - **Light on dependencies** — Flutter and its `material_ui` package, nothing else.
@@ -58,7 +63,7 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 
 ```yaml
 dependencies:
-  queued_toast: ">=1.4.0 <2.0.0"
+  queued_toast: ">=1.5.0 <2.0.0"
 ```
 
 Requires Flutter 3.44.0 or newer — Dart 3.12.0 or newer.
@@ -130,6 +135,12 @@ Toast.show(
 | `semanticLabel` | `null` | What a screen reader announces instead of the title and description. |
 | `padding` | `EdgeInsets.symmetric(horizontal: 16, vertical: 12)` | Inside the card. |
 | `margin` | `EdgeInsets.all(12)` | Between the card and the screen edge. |
+| `showProgress` | `false` | A bar that empties as `duration` runs out. |
+| `showCloseButton` | `false` | A trailing close button on the default card (not with `builder`). |
+| `alignment` | `ToastAlignment.center` | `start`, `center` or `end` across the stack. |
+| `group` | `null` | Tag for `Toast.dismissGroup`. |
+| `dedupeKey` | `null` | Replaces title and description as what marks a repeat. |
+| `transitionBuilder` | slide + fade | Your own enter and exit animation. Skipped under reduced motion. |
 
 The offset is measured on top of `margin` and the safe area, and only the
 offset of the oldest toast still on screen at a position is applied — one
@@ -188,8 +199,35 @@ Toast.maxVisible = 3;                              // cap per position
 Toast.maxQueued = 50;                              // cap waiting per position (default 100)
 Toast.dismissAll(position: ToastPosition.top);     // animate a stack out
 Toast.reset();                                     // clear everything at once
+Toast.dismissGroup('sync');                        // animate out one group
 Toast.visibleCount(), Toast.queuedCount();         // inspect a stack
 ```
+
+A handle can also hold the timer and report why the toast went:
+
+```dart
+final handle = Toast.show(description: 'Review me', showProgress: true);
+handle.pause();
+handle.resume(); // the full duration starts over
+
+if (await handle.dismissReason == ToastDismissReason.swipe) log('swiped');
+```
+
+### App-wide defaults
+
+```dart
+Toast.init(
+  navigatorKey: navigatorKey,
+  pauseInBackground: true, // hold timers while the app is hidden
+  defaults: const ToastDefaults(
+    position: ToastPosition.top,
+    alignment: ToastAlignment.end,
+    showCloseButton: true,
+  ),
+);
+```
+
+An argument passed to a call always wins over its default.
 
 ### Theming
 

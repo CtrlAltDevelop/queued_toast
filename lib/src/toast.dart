@@ -8,6 +8,8 @@ import 'enums.dart';
 import 'models.dart';
 import 'toast_theme.dart';
 
+part 'toast_view.dart';
+
 /// A live reference to one toast raised by [Toast.show].
 ///
 /// Keep it to dismiss the toast early, or to check whether it is still around:
@@ -428,9 +430,7 @@ class Toast {
       if (!existing.isLeaving && existing.config == config) {
         existing.repeatCount++;
         if (config.restartOnDuplicate) _startTimer(existing);
-        if (existing.config.showRepeatCount) {
-          _overlayEntries[position]?.markNeedsBuild();
-        }
+        if (existing.config.showRepeatCount) _refresh(existing);
         return ToastHandle._(existing.id, existing.closed);
       }
     }
@@ -695,7 +695,13 @@ class Toast {
       clearIcon: clearIcon,
     );
     if (duration != null) _startTimer(match);
-    _overlayEntries[match.config.position]?.markNeedsBuild();
+    _refresh(match);
+  }
+
+  /// Rebuilds [item]'s card, leaving its neighbours as they are.
+  void _refresh(ToastItem item) {
+    item.view = null;
+    _overlayEntries[item.config.position]?.markNeedsBuild();
   }
 
   Iterable<ToastPosition> _positions(ToastPosition? position) =>
@@ -724,7 +730,6 @@ class Toast {
         : (position == ToastPosition.bottom ? items.first : items.last).config;
     final margin = anchor?.margin ?? EdgeInsets.zero;
     final offset = anchor?.offset ?? 0.3 * MediaQuery.sizeOf(context).height;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     // The overlay sits above the Scaffold, so the keyboard is not part of the
     // safe area; without this a low bottom toast hides behind it.
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
@@ -741,276 +746,37 @@ class Toast {
         alignment: effectiveAlignment,
         child: Padding(
           padding: dynamicPadding,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: theme.spacing,
-            mainAxisAlignment: switch (position) {
-              ToastPosition.top => MainAxisAlignment.start,
-              ToastPosition.center => MainAxisAlignment.center,
-              ToastPosition.bottom => MainAxisAlignment.end,
-            },
-            children: [
-              for (final item in items)
-                // Keyed and isolated, so a stack change rebuilds and repaints
-                // only the toast that changed.
-                RepaintBoundary(
-                  key: ValueKey<int>(item.id),
-                  child: _buildAnimatedToast(
-                    context,
-                    position,
-                    item,
-                    reduceMotion,
+          // One backdrop capture shared by every card's blur.
+          child: BackdropGroup(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: theme.spacing,
+              mainAxisAlignment: switch (position) {
+                ToastPosition.top => MainAxisAlignment.start,
+                ToastPosition.center => MainAxisAlignment.center,
+                ToastPosition.bottom => MainAxisAlignment.end,
+              },
+              children: [
+                for (final item in items)
+                  // Keyed, isolated and cached, so a stack change rebuilds and
+                  // repaints only the toast that changed.
+                  RepaintBoundary(
+                    key: ValueKey<int>(item.id),
+                    child: _viewOf(item),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildAnimatedToast(
-    BuildContext context,
-    ToastPosition position,
-    ToastItem item,
-    bool reduceMotion,
-  ) {
-    final config = item.config;
-    Widget child = Center(child: _buildToastWidget(context, item));
-
-    if (config.dismissOnSwipe) {
-      child = Dismissible(
-        key: ValueKey<int>(item.id),
-        direction: config.swipeDirection,
-        onDismissed: (_) => _removeToast(item),
-        child: child,
-      );
-    }
-
-    final animation = item.animation;
-    if (animation != null && !reduceMotion) {
-      // Toasts drift in from the edge they are anchored to.
-      final slideBegin = switch (position) {
-        ToastPosition.top => const Offset(0, -0.35),
-        ToastPosition.center => const Offset(0, 0.12),
-        ToastPosition.bottom => const Offset(0, 0.35),
-      };
-
-      child = FadeTransition(
-        opacity: animation,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: slideBegin,
-            end: Offset.zero,
-          ).animate(animation),
-          child: child,
-        ),
-      );
-    }
-
-    // A toast with nothing to do with a pointer must never eat one.
-    return config.isInteractive ? child : IgnorePointer(child: child);
-  }
-
-  Widget _buildCustomContent(
-    ToastItem item,
-    Widget Function(BuildContext context, ToastHandle handle) builder,
-  ) {
-    final Widget content = Builder(
-      builder: (ctx) => builder(ctx, ToastHandle._(item.id, item.closed)),
-    );
-    final label = item.config.semanticLabel;
-    if (label == null) return content;
-    // Children stay reachable, so buttons inside the content keep working.
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      liveRegion: true,
-      label: label,
-      child: content,
-    );
-  }
-
-  Widget _buildToastWidget(BuildContext context, ToastItem item) {
-    final config = item.config;
-    final brightness = Theme.of(context).brightness;
-    final effectiveBgColor =
-        config.bgColor ?? theme.getBackgroundColor(config.style, brightness);
-    final effectiveTextColor =
-        config.textColor ?? theme.getTextColor(config.style, brightness);
-    final effectiveIconColor = theme.getIconColor(brightness);
-
-    final defaultIconData = switch (config.style) {
-      ToastStyle.success => Icons.check_circle_rounded,
-      ToastStyle.error => Icons.error_rounded,
-      ToastStyle.info => Icons.info_rounded,
-      ToastStyle.warning => Icons.warning_rounded,
-      ToastStyle.minimal => null,
-    };
-
-    final hasIcon = config.icon != null || defaultIconData != null;
-    final effectiveIcon =
-        config.icon ??
-        (defaultIconData != null
-            ? Icon(
-                defaultIconData,
-                color: effectiveIconColor,
-                size: config.iconSize,
-              )
-            : const SizedBox.shrink());
-
-    final Widget content = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (config.title != null) ...[
-          Text(config.title!, style: theme.getTitleStyle(effectiveTextColor)),
-          const SizedBox(height: 3.0),
-        ],
-        Text(
-          config.description,
-          maxLines: config.maxLines,
-          overflow: config.maxLines != null ? TextOverflow.ellipsis : null,
-          style: theme.getDescriptionStyle(effectiveTextColor),
-        ),
-      ],
-    );
-
-    // One announcement for the whole message, rather than one per line, and
-    // marked live so a screen reader reads it as it appears.
-    final Widget announced = Semantics(
-      container: true,
-      liveRegion: true,
-      label:
-          config.semanticLabel ??
-          [config.title, config.description].nonNulls.join('. '),
-      child: ExcludeSemantics(child: content),
-    );
-
-    final builder = config.builder;
-    Widget card = builder != null
-        ? _buildCustomContent(item, builder)
-        : Container(
-            padding: config.padding,
-            decoration: BoxDecoration(
-              // Slightly translucent, so the blur behind the card actually shows.
-              color: effectiveBgColor.withValues(
-                alpha: theme.backgroundOpacity,
-              ),
-              borderRadius: BorderRadius.circular(config.borderRadius),
-              border: theme.borderWidth > 0
-                  ? Border.all(
-                      color: theme.getBorderColor(brightness),
-                      width: theme.borderWidth,
-                    )
-                  : null,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                effectiveIcon,
-                if (hasIcon) const SizedBox(width: 12.0),
-                Flexible(child: announced),
-                if (config.showRepeatCount && item.repeatCount > 1)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8.0),
-                    child: Text(
-                      '×${item.repeatCount}',
-                      style: theme
-                          .getTitleStyle(effectiveTextColor)
-                          .copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                if (config.actionLabel != null)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8.0),
-                    child: TextButton(
-                      onPressed: () {
-                        // The button stays tappable while the card animates out.
-                        if (item.isLeaving) return;
-                        config.onAction?.call();
-                        _dismiss(item);
-                      },
-                      style: TextButton.styleFrom(
-                        foregroundColor: effectiveTextColor,
-                        minimumSize: Size.zero,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8.0,
-                          vertical: 4.0,
-                        ),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        textStyle: theme
-                            .getTitleStyle(effectiveTextColor)
-                            .copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      child: Text(config.actionLabel!),
-                    ),
-                  ),
-              ],
-            ),
-          );
-
-    if (theme.blurSigma > 0) {
-      card = BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: theme.blurSigma,
-          sigmaY: theme.blurSigma,
-        ),
-        child: card,
-      );
-    }
-
-    if (config.onTap != null || config.dismissOnTap) {
-      card = GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          config.onTap?.call();
-          if (config.dismissOnTap) _dismiss(item);
-        },
-        child: card,
-      );
-    }
-
-    if (config.isInteractive &&
-        config.pauseOnHover &&
-        config.duration > Duration.zero) {
-      card = MouseRegion(
-        onEnter: (_) => _hold(item),
-        onExit: (_) => _release(item),
-        child: card,
-      );
-    }
-
-    if (config.isInteractive &&
-        config.pauseOnTouch &&
-        config.duration > Duration.zero) {
-      card = Listener(
-        onPointerDown: (e) {
-          if (e.kind != PointerDeviceKind.mouse) _hold(item);
-        },
-        onPointerUp: (e) {
-          if (e.kind != PointerDeviceKind.mouse) _release(item);
-        },
-        onPointerCancel: (e) {
-          if (e.kind != PointerDeviceKind.mouse) _release(item);
-        },
-        child: card,
-      );
-    }
-
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: config.maxWidth),
-      child: Material(
-        color: Colors.transparent,
-        elevation: config.elevation,
-        shadowColor: Colors.black.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(config.borderRadius),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(config.borderRadius),
-          child: card,
-        ),
-      ),
-    );
+  /// The same instance until [_refresh] or a new [theme], which is what lets
+  /// Flutter skip rebuilding it.
+  Widget _viewOf(ToastItem item) {
+    if (!identical(item.viewTheme, theme)) item.view = null;
+    item.viewTheme = theme;
+    return item.view ??= _ToastView(item);
   }
 }

@@ -219,6 +219,13 @@ class ToastItem {
   /// its status listener leaked) on every frame the stack rebuilds.
   CurvedAnimation? animation;
 
+  /// The card widget last built for this toast; null when it is out of date.
+  Widget? view;
+
+  /// The theme [view] was made with, typed loosely to keep this file free of
+  /// the theme.
+  Object? viewTheme;
+
   /// How many times this message was raised while it was on screen or queued.
   int repeatCount = 1;
 

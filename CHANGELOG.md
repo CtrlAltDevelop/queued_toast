@@ -1,3 +1,7 @@
+## Unreleased
+
+- Search engines: canonical URL, clearer title, description and introduction on the published web page.
+
 ## 1.5.0
 
 New:

@@ -29,7 +29,7 @@ class ToastHandle {
   void pause() => Toast.instance._setPaused(id, true);
 
   /// Lets a [pause]d toast run again. As after a hover, its full duration
-  /// starts over.
+  /// starts over, unless it was shown with `resumeRemaining`.
   void resume() => Toast.instance._setPaused(id, false);
 
   /// Whether [pause] is in effect.
@@ -73,4 +73,26 @@ class ToastHandle {
 
   @override
   int get hashCode => id.hashCode;
+}
+
+/// Drives a toast's bar from your own work.
+///
+/// An extension rather than a member, so classes that implement [ToastHandle]
+/// (fakes in tests) keep compiling.
+extension ToastHandleProgress on ToastHandle {
+  /// Shows a bar filled to [value], from 0 to 1, in place of any countdown:
+  /// an upload or download, say. Values outside the range are clamped, and
+  /// null removes it. A no-op once the toast is gone.
+  ///
+  /// Only the bar rebuilds, so it is cheap to call often.
+  void setProgress(double? value) {
+    final item = Toast.instance._byId[id];
+    if (item == null || item.isClosed) return;
+    Toast.instance._outsideBuild(() {
+      if (item.isClosed) return;
+      item.value.value = value == null || value.isNaN
+          ? null
+          : value.clamp(0.0, 1.0);
+    });
+  }
 }

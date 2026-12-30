@@ -29,10 +29,16 @@ class _ToastView extends StatelessWidget {
       child = Dismissible(
         key: ValueKey<int>(item.id),
         direction: config.swipeDirection,
-        onDismissed: (_) {
-          item.reason ??= ToastDismissReason.swipe;
-          Toast.instance._removeToast(item);
+        // Marked as leaving here, not once the card has collapsed, so a repeat
+        // raised in between is not merged into a toast that is already gone.
+        confirmDismiss: (_) async {
+          item
+            ..reason ??= ToastDismissReason.swipe
+            ..isLeaving = true;
+          Toast.instance._stopTimer(item);
+          return true;
         },
+        onDismissed: (_) => Toast.instance._removeToast(item),
         child: child,
       );
     }
@@ -63,6 +69,86 @@ class _ToastView extends StatelessWidget {
 
     // A toast with nothing to do with a pointer must never eat one.
     return config.isInteractive ? child : IgnorePointer(child: child);
+  }
+
+  Widget _buildProgressBar(ToastItem item, Color color) {
+    LinearProgressIndicator bar(double value) => LinearProgressIndicator(
+      value: value,
+      minHeight: 3,
+      color: color.withValues(alpha: 0.7),
+      backgroundColor: Colors.transparent,
+    );
+
+    return KeyedSubtree(
+      child: ValueListenableBuilder<double?>(
+        valueListenable: item.value,
+        builder: (_, value, _) {
+          if (value != null) return bar(value);
+          final countdown = item.progress;
+          if (countdown == null || item.config.duration <= Duration.zero) {
+            return const SizedBox.shrink();
+          }
+          return ExcludeSemantics(
+            child: AnimatedBuilder(
+              animation: countdown,
+              builder: (_, _) => bar(1 - countdown.value),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _withActions(ToastItem item, Widget message, Color color) {
+    final config = item.config;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        message,
+        const SizedBox(height: 6.0),
+        Wrap(
+          spacing: 8.0,
+          runSpacing: 4.0,
+          children: [
+            if (config.actionLabel != null)
+              _buildActionButton(
+                item,
+                ToastAction(
+                  label: config.actionLabel!,
+                  onPressed: () => config.onAction?.call(),
+                ),
+                color,
+              ),
+            for (final action in config.actions)
+              _buildActionButton(item, action, color),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildActionButton(ToastItem item, ToastAction action, Color color) {
+    return TextButton(
+      onPressed: () {
+        // The button stays tappable while the card animates out.
+        if (item.isLeaving) return;
+        action.onPressed();
+        if (action.dismisses) {
+          Toast.instance._dismiss(item, ToastDismissReason.action);
+        }
+      },
+      style: TextButton.styleFrom(
+        foregroundColor: color,
+        minimumSize: Size.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: Toast.theme
+            .getTitleStyle(color)
+            .copyWith(fontWeight: FontWeight.w700),
+      ),
+      child: Text(action.label),
+    );
   }
 
   Widget _buildCloseButton(BuildContext context, ToastItem item, Color color) {
@@ -185,7 +271,11 @@ class _ToastView extends StatelessWidget {
               children: [
                 effectiveIcon,
                 if (hasIcon) const SizedBox(width: 12.0),
-                Flexible(child: announced),
+                Flexible(
+                  child: config.actions.isEmpty
+                      ? announced
+                      : _withActions(item, announced, effectiveTextColor),
+                ),
                 if (config.showRepeatCount && item.repeatCount > 1)
                   Padding(
                     padding: const EdgeInsets.only(left: 8.0),
@@ -196,32 +286,27 @@ class _ToastView extends StatelessWidget {
                           .copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
-                if (config.actionLabel != null)
+                if (config.actionLabel != null && config.actions.isEmpty)
                   Padding(
                     padding: const EdgeInsets.only(left: 8.0),
-                    child: TextButton(
-                      onPressed: () {
-                        // The button stays tappable while the card animates out.
-                        if (item.isLeaving) return;
-                        config.onAction?.call();
-                        Toast.instance._dismiss(
-                          item,
-                          ToastDismissReason.action,
-                        );
-                      },
-                      style: TextButton.styleFrom(
-                        foregroundColor: effectiveTextColor,
-                        minimumSize: Size.zero,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8.0,
-                          vertical: 4.0,
-                        ),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        textStyle: Toast.theme
-                            .getTitleStyle(effectiveTextColor)
-                            .copyWith(fontWeight: FontWeight.w700),
+                    // Bounded, so large text cannot push the card off screen.
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth:
+                            math.min(
+                              config.maxWidth,
+                              MediaQuery.sizeOf(context).width,
+                            ) *
+                            0.5,
                       ),
-                      child: Text(config.actionLabel!),
+                      child: _buildActionButton(
+                        item,
+                        ToastAction(
+                          label: config.actionLabel!,
+                          onPressed: () => config.onAction?.call(),
+                        ),
+                        effectiveTextColor,
+                      ),
                     ),
                   ),
                 if (config.showCloseButton)
@@ -233,30 +318,19 @@ class _ToastView extends StatelessWidget {
             ),
           );
 
-    final progress = item.progress;
-    if (progress != null && config.duration > Duration.zero) {
-      card = Stack(
-        children: [
-          card,
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: ExcludeSemantics(
-              child: AnimatedBuilder(
-                animation: progress,
-                builder: (_, _) => LinearProgressIndicator(
-                  value: 1 - progress.value,
-                  minHeight: 3,
-                  color: effectiveTextColor.withValues(alpha: 0.7),
-                  backgroundColor: Colors.transparent,
-                ),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
+    // Always stacked, so a bar appearing later does not remount the content.
+    card = Stack(
+      fit: StackFit.passthrough,
+      children: [
+        card,
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: _buildProgressBar(item, effectiveTextColor),
+        ),
+      ],
+    );
 
     if (Toast.theme.blurSigma > 0) {
       card = BackdropFilter.grouped(
@@ -268,22 +342,36 @@ class _ToastView extends StatelessWidget {
       );
     }
 
-    if (config.onTap != null || config.dismissOnTap) {
+    final tappable = config.onTap != null || config.dismissOnTap;
+    if (tappable || config.copyOnLongPress) {
       card = GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () {
-          config.onTap?.call();
-          if (config.dismissOnTap) {
-            Toast.instance._dismiss(item, ToastDismissReason.tap);
-          }
-        },
+        onTap: tappable
+            ? () {
+                config.onTap?.call();
+                if (config.dismissOnTap) {
+                  Toast.instance._dismiss(item, ToastDismissReason.tap);
+                }
+              }
+            : null,
+        onLongPress: config.copyOnLongPress
+            ? () => unawaited(
+                Clipboard.setData(
+                  ClipboardData(
+                    // Read when pressed, so an update() is what gets copied.
+                    text: [
+                      item.config.title,
+                      item.config.description,
+                    ].nonNulls.join('\n'),
+                  ),
+                ),
+              )
+            : null,
         child: card,
       );
     }
 
-    if (config.isInteractive &&
-        config.pauseOnHover &&
-        config.duration > Duration.zero) {
+    if (config.isInteractive && config.pauseOnHover) {
       card = MouseRegion(
         onEnter: (_) => Toast.instance._hold(item),
         onExit: (_) => Toast.instance._release(item),
@@ -291,9 +379,7 @@ class _ToastView extends StatelessWidget {
       );
     }
 
-    if (config.isInteractive &&
-        config.pauseOnTouch &&
-        config.duration > Duration.zero) {
+    if (config.isInteractive && config.pauseOnTouch) {
       card = Listener(
         onPointerDown: (e) {
           if (e.kind != PointerDeviceKind.mouse) Toast.instance._hold(item);

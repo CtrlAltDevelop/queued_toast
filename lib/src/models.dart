@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'enums.dart';
 import 'toast.dart';
+import 'toast_action.dart';
 
 /// An immutable description of one toast.
 ///
@@ -52,6 +53,10 @@ class ToastConfig {
     this.showRepeatCount = false,
     this.priority = ToastPriority.normal,
     this.swipeDirection = DismissDirection.horizontal,
+    this.actions = const [],
+    this.copyOnLongPress = false,
+    this.dedupeWindow = Duration.zero,
+    this.resumeRemaining = false,
   });
 
   final ToastPosition position;
@@ -150,6 +155,18 @@ class ToastConfig {
   /// Whether showing a duplicate of this toast restarts its dismissal timer.
   final bool restartOnDuplicate;
 
+  /// Buttons on top of the [actionLabel] one.
+  final List<ToastAction> actions;
+
+  /// Whether a long press copies the message.
+  final bool copyOnLongPress;
+
+  /// How long after closing repeats are still dropped.
+  final Duration dedupeWindow;
+
+  /// Whether a stopped timer continues rather than starting over.
+  final bool resumeRemaining;
+
   /// Distance in logical pixels between the card and the top or bottom edge,
   /// on top of [margin] and the safe area. Null means 30% of the screen
   /// height. Ignored by [ToastPosition.center].
@@ -202,6 +219,10 @@ class ToastConfig {
     showRepeatCount: showRepeatCount,
     priority: priority,
     swipeDirection: swipeDirection,
+    actions: actions,
+    copyOnLongPress: copyOnLongPress,
+    dedupeWindow: dedupeWindow,
+    resumeRemaining: resumeRemaining,
   );
 
   /// Whether the card reacts to pointers at all.
@@ -214,6 +235,8 @@ class ToastConfig {
       dismissOnSwipe ||
       onAction != null ||
       showCloseButton ||
+      actions.isNotEmpty ||
+      copyOnLongPress ||
       builder != null;
 
   @override
@@ -252,6 +275,9 @@ class ToastItem {
   /// the theme.
   Object? viewTheme;
 
+  /// Whether it ever reached the screen.
+  bool shown = false;
+
   /// How many times this message was raised while it was on screen or queued.
   int repeatCount = 1;
 
@@ -264,6 +290,21 @@ class ToastItem {
 
   /// Drives the countdown bar. Null unless the toast shows one.
   AnimationController? progress;
+
+  /// Time already counted, for [ToastConfig.resumeRemaining].
+  Duration elapsed = Duration.zero;
+
+  /// Advances [elapsed] while [timer] runs.
+  Timer? elapsedTimer;
+
+  /// Runs while the toast waits out its `delay`, before it joins a queue.
+  Timer? delayTimer;
+
+  /// What `setProgress` set; null shows the countdown, if any.
+  final ValueNotifier<double?> value = ValueNotifier<double?>(null);
+
+  /// Called once by [release], with why the toast went.
+  void Function(ToastDismissReason reason)? onClose;
 
   /// Set by `ToastHandle.pause`.
   bool paused = false;
@@ -295,6 +336,10 @@ class ToastItem {
     isLeaving = true;
     timer?.cancel();
     timer = null;
+    elapsedTimer?.cancel();
+    elapsedTimer = null;
+    delayTimer?.cancel();
+    delayTimer = null;
     animation?.dispose();
     animation = null;
     controller?.dispose();
@@ -304,5 +349,7 @@ class ToastItem {
     if (_closed.isCompleted) return;
     _closed.complete();
     _reason.complete(reason ?? fallback);
+    value.dispose();
+    onClose?.call(reason ?? fallback);
   }
 }

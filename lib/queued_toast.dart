@@ -7,4 +7,6 @@ library;
 export 'src/defaults.dart';
 export 'src/enums.dart';
 export 'src/toast.dart';
+export 'src/toast_action.dart';
+export 'src/toast_event.dart';
 export 'src/toast_theme.dart';

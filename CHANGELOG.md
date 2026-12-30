@@ -1,3 +1,42 @@
+## Unreleased
+
+New:
+
+- `actions` (`ToastAction`): more than one button on a toast.
+- `ToastHandle.setProgress`: a determinate progress bar.
+- `delay`: show a toast only if it is still wanted after a while.
+- `replaceGroup`: a new toast replaces its group.
+- `dedupeWindow`: keep dropping repeats after a toast has closed.
+- `resumeRemaining`: paused timers continue instead of starting over.
+- `copyOnLongPress`: copy the message.
+- `Toast.events` (`ToastEvent`, `ToastEventType`): added, shown and closed.
+- `Toast.pauseAll`, `resumeAll` and `isPaused`.
+- `Toast.holdQueue`, `releaseQueue` and `isQueueHeld`.
+- `Toast.setMaxVisible` and `maxVisibleAt`: a limit per position.
+- `Toast.find`: the live toast for a `dedupeKey`.
+- `Toast.dismissNewest`.
+- `Toast.readingDuration`: a duration that fits the text.
+
+Performance:
+
+- The countdown bar repaints on its own layer; the card's content is no longer repainted on every frame it runs.
+
+Fixed:
+
+- A `dismissOnSwipe` toast swallowed taps beside its card.
+- A message repeated while its swiped twin was collapsing was lost.
+- Large text no longer raises overflow errors: a tall stack runs off the far edge, and a long action label wraps.
+- The action button and `×N` badge spacing follows right-to-left layouts.
+- `update`, or a counted repeat, from `build` or `initState` threw.
+- Toasts that never time out kept their slots after the navigator was replaced, so nothing new appeared.
+- `maxQueued` could drop toasts that had a free slot, when raised before the navigator mounted.
+- Raising `maxVisible` through `init` now shows waiting toasts.
+- Calling `init` without `pauseInBackground` while hidden left timers stopped.
+- A toast made persistent by `update` while hovered could never time out again.
+- `Toast.promise` left the loading toast up when the `error` message builder threw.
+- `ToastHandle.update` with a new duration threw from `build` on a `showProgress` toast.
+- On a `showProgress` toast, `update` from no timeout to a timed one no longer rebuilds a `builder`'s state from scratch.
+
 ## 1.5.1
 
 No change to the package's API or behaviour.

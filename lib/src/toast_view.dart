@@ -29,6 +29,8 @@ class _ToastView extends StatelessWidget {
       child = Dismissible(
         key: ValueKey<int>(item.id),
         direction: config.swipeDirection,
+        // The row is as wide as the screen; only the card may take pointers.
+        behavior: HitTestBehavior.deferToChild,
         // Marked as leaving here, not once the card has collapsed, so a repeat
         // raised in between is not merged into a toast that is already gone.
         confirmDismiss: (_) async {
@@ -278,7 +280,7 @@ class _ToastView extends StatelessWidget {
                 ),
                 if (config.showRepeatCount && item.repeatCount > 1)
                   Padding(
-                    padding: const EdgeInsets.only(left: 8.0),
+                    padding: const EdgeInsetsDirectional.only(start: 8.0),
                     child: Text(
                       '×${item.repeatCount}',
                       style: Toast.theme
@@ -288,7 +290,7 @@ class _ToastView extends StatelessWidget {
                   ),
                 if (config.actionLabel != null && config.actions.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(left: 8.0),
+                    padding: const EdgeInsetsDirectional.only(start: 8.0),
                     // Bounded, so large text cannot push the card off screen.
                     child: ConstrainedBox(
                       constraints: BoxConstraints(

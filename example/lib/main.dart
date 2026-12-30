@@ -35,11 +35,30 @@ class _HomePageState extends State<HomePage> {
   ToastPosition _position = ToastPosition.bottom;
   double _offset = 80;
 
+  Future<void> _upload() async {
+    final handle = Toast.show(
+      description: 'Uploading',
+      position: _position,
+      offset: _offset,
+      duration: Duration.zero,
+      dedupeKey: 'upload',
+    );
+    for (var step = 1; step <= 10 && handle.isActive; step++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      handle.setProgress(step / 10);
+    }
+    handle.update(
+      description: 'Uploaded',
+      style: ToastStyle.success,
+      duration: const Duration(seconds: 2),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('queued_toast')),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -147,6 +166,24 @@ class _HomePageState extends State<HomePage> {
               ),
               child: const Text('Fully customised'),
             ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: () => Toast.show(
+                description: 'Incoming call',
+                position: _position,
+                offset: _offset,
+                duration: const Duration(seconds: 6),
+                resumeRemaining: true,
+                showProgress: true,
+                actions: [
+                  ToastAction(label: 'Answer', onPressed: () {}),
+                  ToastAction(label: 'Decline', onPressed: () {}),
+                ],
+              ),
+              child: const Text('Two actions'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(onPressed: _upload, child: const Text('Upload')),
           ],
         ),
       ),

@@ -1,15 +1,23 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'defaults.dart';
 import 'enums.dart';
 import 'models.dart';
+import 'toast_action.dart';
+import 'toast_event.dart';
 import 'toast_theme.dart';
 
+part 'toast_engine.dart';
 part 'toast_handle.dart';
+part 'toast_overlay.dart';
+part 'toast_timers.dart';
 part 'toast_view.dart';
 
 /// Wraps a toast in its own enter and exit transition. [animation] runs from 0
@@ -89,7 +97,8 @@ class Toast {
   /// every toast at once, and [maxVisible] to change how many toasts a single
   /// position shows before the rest queue, [defaults] to set app-wide options,
   /// and [pauseInBackground] to hold every timer while the app is hidden; each
-  /// one starts over in full when the app returns.
+  /// one starts over in full when the app returns (`resumeRemaining` toasts
+  /// continue instead).
   ///
   /// Calling [init] again with a different key clears anything still on screen,
   /// since it belonged to the old navigator.
@@ -119,6 +128,14 @@ class Toast {
       _lifecycle = AppLifecycleListener(
         onStateChange: (_) => instance._syncTimers(),
       );
+    }
+    // A raised [maxVisible] or a dropped [pauseInBackground] applies to what
+    // is already there.
+    instance._syncTimers();
+    for (final position in instance._pendingToasts.keys.toList()) {
+      instance
+        .._promote(position)
+        .._drainLater(position);
     }
   }
 
@@ -183,6 +200,20 @@ class Toast {
   /// [transitionBuilder] replaces the slide and fade; it is skipped, like them,
   /// when the platform asks for reduced motion.
   ///
+  /// [actions] adds further buttons; with any, all buttons move to a row of
+  /// their own under the message. Like [actionLabel], they are not drawn when
+  /// there is a [builder]. [copyOnLongPress] copies the title and
+  /// description to the clipboard on a long press.
+  ///
+  /// [delay] waits that long before the toast joins its queue, so dismissing
+  /// it in the meantime means it is never seen: the way to show a "Loading"
+  /// toast only when something is slow. [replaceGroup] dismisses the other
+  /// toasts of [group] when this one is raised. [dedupeWindow] keeps dropping
+  /// repeats for that long after this toast has closed; a dropped call returns
+  /// an already closed handle and runs no callbacks. [resumeRemaining] makes a
+  /// held or paused timer continue where it stopped instead of starting over,
+  /// to within 100 ms.
+  ///
   /// Options left null come from [defaults].
   ///
   /// Throws if [init] has not been called.
@@ -228,6 +259,12 @@ class Toast {
     bool? showProgress,
     bool? showCloseButton,
     ToastTransitionBuilder? transitionBuilder,
+    List<ToastAction>? actions,
+    bool copyOnLongPress = false,
+    Duration delay = Duration.zero,
+    bool replaceGroup = false,
+    Duration dedupeWindow = Duration.zero,
+    bool resumeRemaining = false,
   }) {
     if (navigatorKey == null) {
       throw Exception(
@@ -243,6 +280,7 @@ class Toast {
       actionLabel == null || onAction != null,
       'actionLabel needs an onAction callback to run.',
     );
+    assert(!replaceGroup || group != null, 'replaceGroup needs a group.');
 
     return instance._show(
       ToastConfig(
@@ -284,7 +322,13 @@ class Toast {
         showProgress: showProgress ?? defaults.showProgress,
         showCloseButton: showCloseButton ?? defaults.showCloseButton,
         transitionBuilder: transitionBuilder,
+        actions: List.unmodifiable(actions ?? const <ToastAction>[]),
+        copyOnLongPress: copyOnLongPress,
+        dedupeWindow: dedupeWindow,
+        resumeRemaining: resumeRemaining,
       ),
+      delay: delay,
+      replaceGroup: replaceGroup,
     );
   }
 
@@ -345,24 +389,27 @@ class Toast {
         child: CircularProgressIndicator(strokeWidth: 2),
       ),
     );
+    void settle(String message, ToastStyle style) => instance.updateById(
+      handle.id,
+      description: message,
+      style: style,
+      duration: resultDuration ?? defaults.duration,
+      clearIcon: true,
+    );
+
     try {
       final value = await future;
-      instance.updateById(
-        handle.id,
-        description: success(value),
-        style: ToastStyle.success,
-        duration: resultDuration ?? defaults.duration,
-        clearIcon: true,
-      );
+      settle(success(value), ToastStyle.success);
       return value;
     } catch (e) {
-      instance.updateById(
-        handle.id,
-        description: error(e),
-        style: ToastStyle.error,
-        duration: resultDuration ?? defaults.duration,
-        clearIcon: true,
-      );
+      // An [error] builder that throws must not leave the loading toast up.
+      var settled = false;
+      try {
+        settle(error(e), ToastStyle.error);
+        settled = true;
+      } finally {
+        if (!settled) instance.dismissById(handle.id);
+      }
       rethrow;
     }
   }
@@ -393,6 +440,111 @@ class Toast {
   static int queuedCount({ToastPosition? position}) =>
       instance._countIn(instance._pendingToasts, position);
 
+  /// What happens to toasts, for logging and analytics.
+  ///
+  /// A broadcast stream: each toast raises [ToastEventType.added] once,
+  /// [ToastEventType.shown] if it reaches the screen, and
+  /// [ToastEventType.closed] with its reason. Repeats merged into a live toast
+  /// raise nothing. Events are delivered asynchronously.
+  static Stream<ToastEvent> get events => _events.stream;
+
+  /// Holds every dismissal timer, including those of toasts raised later,
+  /// until [resumeAll], after which each starts over in full, or continues if
+  /// shown with `resumeRemaining`. [reset] clears it too.
+  static void pauseAll() {
+    instance._pausedAll = true;
+    for (final item in instance._activeToasts.values.expand((list) => list)) {
+      instance._stopTimer(item);
+    }
+  }
+
+  /// Ends [pauseAll]. Toasts paused one by one stay paused.
+  static void resumeAll() {
+    instance
+      .._pausedAll = false
+      .._syncTimers();
+  }
+
+  /// Whether [pauseAll] is in effect.
+  static bool get isPaused => instance._pausedAll;
+
+  /// Stops new toasts from reaching the screen until [releaseQueue]: a "do not
+  /// disturb" for full screen video, a payment step and the like. They queue,
+  /// up to [maxQueued] per position; toasts already on screen are unaffected.
+  /// [reset] clears it too.
+  static void holdQueue() => instance._queueHeld = true;
+
+  /// Ends [holdQueue] and shows what is waiting.
+  static void releaseQueue() {
+    instance._queueHeld = false;
+    for (final position in ToastPosition.values) {
+      instance
+        .._promote(position)
+        .._drainLater(position);
+    }
+  }
+
+  /// Whether [holdQueue] is in effect.
+  static bool get isQueueHeld => instance._queueHeld;
+
+  /// Overrides [maxVisible] for one [position]; null goes back to it.
+  ///
+  /// Raising it shows waiting toasts at once. Lowering it removes nothing: the
+  /// stack shrinks as its toasts leave.
+  static void setMaxVisible(ToastPosition position, int? max) {
+    assert(max == null || max >= 1, 'max must be at least 1.');
+    if (max == null) {
+      instance._maxByPosition.remove(position);
+    } else {
+      instance._maxByPosition[position] = max;
+    }
+    instance
+      .._promote(position)
+      .._drainLater(position);
+  }
+
+  /// How many toasts [position] shows at once.
+  static int maxVisibleAt(ToastPosition position) =>
+      instance._maxByPosition[position] ?? maxVisible;
+
+  /// The live toast raised with this `dedupeKey`, or null: a way to update or
+  /// dismiss it from code that never saw its handle.
+  static ToastHandle? find(Object dedupeKey) {
+    for (final item in instance._byId.values) {
+      if (!item.isClosed &&
+          !item.isLeaving &&
+          item.config.dedupeKey == dedupeKey) {
+        return instance._handleOf(item);
+      }
+    }
+    return null;
+  }
+
+  /// Animates out the most recently raised toast on screen, at [position] or
+  /// anywhere: what an Escape key or a back button wants. Returns false when
+  /// there is none.
+  static bool dismissNewest({ToastPosition? position}) {
+    ToastItem? newest;
+    for (final each in instance._positions(position)) {
+      for (final item in instance._activeToasts[each] ?? const <ToastItem>[]) {
+        if (!item.isLeaving && item.id > (newest?.id ?? -1)) newest = item;
+      }
+    }
+    if (newest == null) return false;
+    instance._dismiss(newest, ToastDismissReason.dismissed);
+    return true;
+  }
+
+  /// A `duration` long enough to read [description] and [title]: 1.5 seconds
+  /// plus 300 ms a word or 60 ms a character, whichever adds up to more (the
+  /// latter covers scripts written without spaces), between 2 and 10 seconds.
+  static Duration readingDuration(String description, {String? title}) {
+    final text = '${title ?? ''} $description'.trim();
+    final words = text.split(RegExp(r'\s+')).length;
+    final ms = 1500 + math.max(words * 300, text.length * 60);
+    return Duration(milliseconds: ms.clamp(2000, 10000).toInt());
+  }
+
   static const _ticker = _ToastTickerProvider();
 
   final Map<ToastPosition, List<ToastItem>> _pendingToasts = {};
@@ -412,302 +564,21 @@ class Toast {
   /// raised before the navigator mounts books only one.
   final Set<ToastPosition> _drainScheduled = <ToastPosition>{};
 
+  /// Identities closed within their `dedupeWindow`, until it runs out.
+  final Map<(ToastPosition, ToastConfig), Timer> _recent = {};
+
+  final Map<ToastPosition, int> _maxByPosition = {};
+
+  bool _queueHeld = false;
+
+  bool _pausedAll = false;
+
+  static const _elapsedStep = Duration(milliseconds: 100);
+
+  static final StreamController<ToastEvent> _events =
+      StreamController<ToastEvent>.broadcast();
+
   int _nextId = 0;
-
-  ToastHandle _show(ToastConfig config) {
-    final position = config.position;
-    final active = _activeToasts.putIfAbsent(position, () => <ToastItem>[]);
-    final pending = _pendingToasts.putIfAbsent(position, () => <ToastItem>[]);
-
-    for (final existing in active.followedBy(pending)) {
-      // A toast on its way out is as good as gone; matching it would swallow
-      // the new one and hand back a handle that is about to go inactive.
-      if (!existing.isLeaving && existing.config == config) {
-        existing.repeatCount++;
-        if (config.restartOnDuplicate) _startTimer(existing);
-        if (existing.config.showRepeatCount) _refresh(existing);
-        return ToastHandle._(
-          existing.id,
-          existing.closed,
-          existing.dismissReason,
-        );
-      }
-    }
-
-    final item = ToastItem(id: _nextId++, config: config);
-    _byId[item.id] = item;
-    unawaited(item.closed.whenComplete(() => _byId.remove(item.id)));
-    _enqueue(item);
-    return ToastHandle._(item.id, item.closed, item.dismissReason);
-  }
-
-  /// Queues [item], then lets [_promote] put it on screen if there is room.
-  void _enqueue(ToastItem item) {
-    final position = item.config.position;
-    final pending = _pendingToasts[position]!;
-    // After the last item of equal or higher priority, so ties stay FIFO.
-    final at = pending.lastIndexWhere(
-      (each) => each.config.priority.index >= item.config.priority.index,
-    );
-    pending.insert(at + 1, item);
-    _promote(position);
-    // Promotion may have taken room; whatever still overflows is dropped from
-    // the back, which is the lowest priority and newest.
-    while (pending.length > maxQueued) {
-      final dropped = pending.removeLast();
-      dropped.release(ToastDismissReason.overflow);
-      dropped.config.onDismissed?.call();
-    }
-    _drainLater(position);
-  }
-
-  /// Puts [item] on screen. Returns false, having changed nothing, when there
-  /// is no overlay to insert it into yet.
-  bool _addToast(ToastItem item) {
-    final position = item.config.position;
-    final overlay = navigatorKey?.currentState?.overlay;
-    if (overlay == null) return false;
-
-    final entry = _ensureEntry(position, overlay);
-    final controller = AnimationController(
-      vsync: _ticker,
-      duration: item.config.animationDuration,
-    );
-    item.controller = controller;
-    if (item.config.showProgress) {
-      item.progress = AnimationController(
-        vsync: _ticker,
-        // A countdown is information, so reduced motion must not speed it up.
-        animationBehavior: AnimationBehavior.preserve,
-      );
-    }
-    item.animation = CurvedAnimation(
-      parent: controller,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
-
-    final active = _activeToasts[position]!;
-    // The bottom stack grows downwards and the other two grow away from their
-    // anchor, so the newest toast goes to whichever end reads as "latest".
-    active.insert(position == ToastPosition.bottom ? active.length : 0, item);
-    controller.forward();
-    entry.markNeedsBuild();
-
-    _startTimer(item);
-    final onShow = item.config.onShow;
-    if (onShow != null) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (!item.isClosed && !item.isLeaving) onShow();
-      });
-    }
-    return true;
-  }
-
-  /// (Re)starts [item]'s dismissal timer and countdown, unless something is
-  /// holding it, it has none or it is leaving.
-  void _startTimer(ToastItem item) {
-    _stopTimer(item);
-    final duration = item.config.duration;
-    if (duration > Duration.zero &&
-        item.holds == 0 &&
-        !item.paused &&
-        !_isSuspended &&
-        item.controller != null &&
-        !item.isLeaving) {
-      item.timer = Timer(
-        duration,
-        () => _dismiss(item, ToastDismissReason.timeout),
-      );
-      item.progress?.duration = duration;
-      item.progress?.forward(from: 0);
-    }
-  }
-
-  void _stopTimer(ToastItem item) {
-    item.timer?.cancel();
-    item.timer = null;
-    item.progress?.stop();
-  }
-
-  bool get _isSuspended =>
-      pauseInBackground &&
-      const {
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-        AppLifecycleState.detached,
-      }.contains(SchedulerBinding.instance.lifecycleState);
-
-  /// Stops or restarts every timer after the app's lifecycle changed.
-  void _syncTimers() {
-    for (final item in _activeToasts.values.expand((items) => items)) {
-      if (_isSuspended) {
-        _stopTimer(item);
-      } else if (item.timer == null) {
-        _startTimer(item);
-      }
-    }
-  }
-
-  void _setPaused(int id, bool paused) {
-    final item = _byId[id];
-    if (item == null || item.isLeaving || item.paused == paused) return;
-    item.paused = paused;
-    _startTimer(item);
-  }
-
-  /// A pointer started holding [item]; its timer stays stopped until every
-  /// holder has let go.
-  void _hold(ToastItem item) {
-    item.holds++;
-    _stopTimer(item);
-  }
-
-  void _release(ToastItem item) {
-    if (item.holds > 0) item.holds--;
-    _startTimer(item);
-  }
-
-  /// Moves queued toasts onto the screen while [position] has free slots.
-  void _promote(ToastPosition position) {
-    // Inserting into the overlay from `initState` or `build` would mark an
-    // ancestor dirty mid-build, so that case waits for the frame to end.
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      return;
-    }
-    final pending = _pendingToasts[position];
-    final active = _activeToasts[position];
-    if (pending == null || active == null) return;
-
-    while (pending.isNotEmpty && active.length < maxVisible) {
-      if (!_addToast(pending.first)) return;
-      pending.removeAt(0);
-    }
-  }
-
-  /// Books a post-frame [_promote] when [position] has room but toasts are
-  /// still waiting — the navigator has not mounted, or a build is in flight.
-  void _drainLater(ToastPosition position) {
-    final pending = _pendingToasts[position];
-    final active = _activeToasts[position];
-    if (pending == null || pending.isEmpty) return;
-    if (active != null && active.length >= maxVisible) return;
-    if (!_drainScheduled.add(position)) return;
-
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _drainScheduled.remove(position);
-      _promote(position);
-      _drainLater(position);
-    });
-  }
-
-  OverlayEntry _ensureEntry(ToastPosition position, OverlayState overlay) {
-    final existing = _overlayEntries[position];
-    if (existing != null) {
-      // `OverlayEntry.mounted` is no help here: it stays false until the
-      // overlay first builds the entry, which is a frame away. Comparing the
-      // host instead catches the case that matters — a navigator that was
-      // replaced, taking the whole stack off screen with it.
-      if (_hostOverlays[position] == overlay) return existing;
-      _discard(position);
-    }
-
-    final entry = OverlayEntry(builder: (ctx) => _buildOverlay(ctx, position));
-    _overlayEntries[position] = entry;
-    _hostOverlays[position] = overlay;
-    overlay.insert(entry);
-    return entry;
-  }
-
-  /// Takes [position]'s entry out of its overlay and releases it.
-  void _detachEntry(ToastPosition position) {
-    final entry = _overlayEntries[position];
-    _overlayEntries[position] = null;
-    _hostOverlays[position] = null;
-    if (entry == null) return;
-    entry.remove();
-    entry.dispose();
-  }
-
-  void _dismiss(ToastItem item, ToastDismissReason reason) {
-    _stopTimer(item);
-    if (item.isLeaving) return;
-    item.reason = reason;
-
-    final controller = item.controller;
-    if (controller == null) {
-      // Still queued: it never reached the screen, so just drop it.
-      _pendingToasts[item.config.position]?.remove(item);
-      item.release();
-      item.config.onDismissed?.call();
-      return;
-    }
-
-    item.isLeaving = true;
-    controller.reverse().whenComplete(() => _removeToast(item));
-  }
-
-  void _removeToast(ToastItem item) {
-    final position = item.config.position;
-    final active = _activeToasts[position];
-    // Already reaped — a swipe and the timer can both land on the same toast.
-    if (active == null || !active.remove(item)) return;
-
-    item.release();
-
-    final pending = _pendingToasts[position];
-    if (active.isEmpty && (pending == null || pending.isEmpty)) {
-      _detachEntry(position);
-    } else {
-      _overlayEntries[position]?.markNeedsBuild();
-    }
-
-    // Promote first: a throwing callback must not leave the queue stuck.
-    _promote(position);
-    item.config.onDismissed?.call();
-  }
-
-  void _dismissWhere(
-    ToastPosition? position,
-    bool Function(ToastConfig config) matches,
-  ) {
-    for (final each in _positions(position)) {
-      final pending = _pendingToasts[each];
-      if (pending != null) {
-        final dropped = pending
-            .where((item) => matches(item.config))
-            .toList(growable: false);
-        pending.removeWhere(dropped.contains);
-        for (final item in dropped) {
-          item.release(ToastDismissReason.dismissed);
-          item.config.onDismissed?.call();
-        }
-      }
-      // Copied, since dismissing mutates the active list.
-      for (final item in _activeToasts[each]?.toList() ?? const <ToastItem>[]) {
-        if (matches(item.config)) _dismiss(item, ToastDismissReason.dismissed);
-      }
-    }
-  }
-
-  void _reset() {
-    _drainScheduled.clear();
-    for (final position in ToastPosition.values) {
-      _pendingToasts[position]?.forEach((item) => item.release());
-      _pendingToasts[position]?.clear();
-      _discard(position);
-    }
-  }
-
-  /// Tears down everything on screen at [position] without animating it out.
-  void _discard(ToastPosition position) {
-    for (final item in _activeToasts[position] ?? const <ToastItem>[]) {
-      item.release();
-    }
-    _activeToasts[position]?.clear();
-    _detachEntry(position);
-  }
 
   /// Whether the toast with [id] is still on screen or still queued.
   ///
@@ -746,89 +617,10 @@ class Toast {
       duration: duration,
       clearIcon: clearIcon,
     );
-    if (duration != null) _startTimer(match);
+    if (duration != null) {
+      match.elapsed = Duration.zero;
+      _startTimer(match);
+    }
     _refresh(match);
-  }
-
-  /// Rebuilds [item]'s card, leaving its neighbours as they are.
-  void _refresh(ToastItem item) {
-    item.view = null;
-    _overlayEntries[item.config.position]?.markNeedsBuild();
-  }
-
-  Iterable<ToastPosition> _positions(ToastPosition? position) =>
-      position == null ? ToastPosition.values : [position];
-
-  int _countIn(
-    Map<ToastPosition, Iterable<ToastItem>> source,
-    ToastPosition? position,
-  ) => _positions(
-    position,
-  ).fold(0, (sum, each) => sum + (source[each]?.length ?? 0));
-
-  Widget _buildOverlay(BuildContext context, ToastPosition position) {
-    final effectiveAlignment = switch (position) {
-      ToastPosition.top => Alignment.topCenter,
-      ToastPosition.center => Alignment.center,
-      ToastPosition.bottom => Alignment.bottomCenter,
-    };
-
-    final items = _activeToasts[position]!;
-    // The oldest toast still on screen owns the stack's margin and offset, so
-    // the whole stack does not jump as toasts come and go.
-    // Newest goes last at the bottom and first elsewhere (see [_addToast]).
-    final anchor = items.isEmpty
-        ? null
-        : (position == ToastPosition.bottom ? items.first : items.last).config;
-    final margin = anchor?.margin ?? EdgeInsets.zero;
-    final offset = anchor?.offset ?? 0.3 * MediaQuery.sizeOf(context).height;
-    // The overlay sits above the Scaffold, so the keyboard is not part of the
-    // safe area; without this a low bottom toast hides behind it.
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-
-    final dynamicPadding = margin.copyWith(
-      top: position == ToastPosition.top ? margin.top + offset : null,
-      bottom: position == ToastPosition.bottom
-          ? margin.bottom + offset + keyboard
-          : null,
-    );
-
-    return SafeArea(
-      child: Align(
-        alignment: effectiveAlignment,
-        child: Padding(
-          padding: dynamicPadding,
-          // One backdrop capture shared by every card's blur.
-          child: BackdropGroup(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: theme.spacing,
-              mainAxisAlignment: switch (position) {
-                ToastPosition.top => MainAxisAlignment.start,
-                ToastPosition.center => MainAxisAlignment.center,
-                ToastPosition.bottom => MainAxisAlignment.end,
-              },
-              children: [
-                for (final item in items)
-                  // Keyed, isolated and cached, so a stack change rebuilds and
-                  // repaints only the toast that changed.
-                  RepaintBoundary(
-                    key: ValueKey<int>(item.id),
-                    child: _viewOf(item),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// The same instance until [_refresh] or a new [theme], which is what lets
-  /// Flutter skip rebuilding it.
-  Widget _viewOf(ToastItem item) {
-    if (!identical(item.viewTheme, theme)) item.view = null;
-    item.viewTheme = theme;
-    return item.view ??= _ToastView(item);
   }
 }

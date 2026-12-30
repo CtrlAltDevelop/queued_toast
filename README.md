@@ -57,13 +57,19 @@ messages, stack up to five at a time, and slide/fade in and out — all without 
 - **Your own look** — `alignment` for corner toasts, `transitionBuilder` for the animation, `ToastDefaults` for app-wide settings.
 - **Dismissible by handle** — `Toast.show` returns a `ToastHandle` for closing or inspecting that one toast.
 - **Accessible** — every toast is announced to screen readers, and the slide and fade are skipped when the platform asks to reduce motion.
+- **Extra actions** — `actions` adds more than one button.
+- **Determinate progress** — `handle.setProgress(0.4)` for uploads and downloads.
+- **Queue control** — `Toast.holdQueue()`, `pauseAll()`, `setMaxVisible` per position, `find` by key and `dismissNewest`.
+- **Calmer bursts** — `delay`, `replaceGroup` and `dedupeWindow`.
+- **Events** — `Toast.events` for logging and analytics.
+- **Kind to readers** — `Toast.readingDuration`, `resumeRemaining` and `copyOnLongPress`.
 - **Light on dependencies** — Flutter and its `material_ui` package, nothing else.
 
 ## Install
 
 ```yaml
 dependencies:
-  queued_toast: ">=1.5.1 <2.0.0"
+  queued_toast: ">=1.6.0 <2.0.0"
 ```
 
 Requires Flutter 3.44.0 or newer — Dart 3.12.0 or newer.
@@ -141,6 +147,12 @@ Toast.show(
 | `group` | `null` | Tag for `Toast.dismissGroup`. |
 | `dedupeKey` | `null` | Replaces title and description as what marks a repeat. |
 | `transitionBuilder` | slide + fade | Your own enter and exit animation. Skipped under reduced motion. |
+| `actions` | `null` | Extra `ToastAction` buttons, laid out under the message. |
+| `copyOnLongPress` | `false` | A long press copies the title and description. |
+| `delay` | zero | Waits before joining the queue; dismiss it first and it is never seen. |
+| `replaceGroup` | `false` | Dismisses the other toasts of `group`. |
+| `dedupeWindow` | zero | Keeps dropping repeats this long after the toast closed. |
+| `resumeRemaining` | `false` | A held or paused timer continues instead of starting over. |
 
 The offset is measured on top of `margin` and the safe area, and only the
 offset of the oldest toast still on screen at a position is applied — one
@@ -212,6 +224,59 @@ handle.resume(); // the full duration starts over
 
 if (await handle.dismissReason == ToastDismissReason.swipe) log('swiped');
 ```
+
+### Buttons, progress and timing
+
+```dart
+Toast.show(
+  description: 'Incoming call',
+  duration: Duration.zero,
+  actions: [
+    ToastAction(label: 'Answer', onPressed: answer),
+    ToastAction(label: 'Mute', onPressed: mute, dismisses: false),
+  ],
+);
+
+final upload = Toast.show(description: 'Uploading', duration: Duration.zero);
+api.upload(file, onProgress: upload.setProgress); // 0 to 1
+
+// Only seen if the save takes longer than half a second.
+final saving = Toast.show(
+  description: 'Saving',
+  duration: Duration.zero,
+  delay: const Duration(milliseconds: 500),
+);
+await save();
+saving.dismiss();
+
+const message = 'Your changes will sync when you are back online.';
+Toast.show(
+  description: message,
+  duration: Toast.readingDuration(message),
+  dedupeWindow: const Duration(minutes: 1), // one reminder a minute at most
+  resumeRemaining: true,
+  copyOnLongPress: true,
+);
+
+// The newer state replaces the older one.
+Toast.show(description: 'Back online', group: 'network', replaceGroup: true);
+```
+
+### Controlling the queue
+
+```dart
+Toast.holdQueue();    // do not disturb: new toasts wait
+Toast.releaseQueue();
+Toast.pauseAll();     // freeze every timer
+Toast.resumeAll();
+Toast.setMaxVisible(ToastPosition.top, 1);      // null restores maxVisible
+Toast.find('upload')?.dismiss();                // by dedupeKey
+Toast.dismissNewest();                          // for Escape or a back button
+
+Toast.events.listen((e) => log('${e.type.name} ${e.description} ${e.reason}'));
+```
+
+`Toast.reset` also ends `holdQueue` and `pauseAll`.
 
 ### App-wide defaults
 

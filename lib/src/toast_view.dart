@@ -81,7 +81,9 @@ class _ToastView extends StatelessWidget {
       backgroundColor: Colors.transparent,
     );
 
-    return KeyedSubtree(
+    // Its own layer: the countdown repaints every frame, and the card's text
+    // need not repaint with it.
+    return RepaintBoundary(
       child: ValueListenableBuilder<double?>(
         valueListenable: item.value,
         builder: (_, value, _) {
